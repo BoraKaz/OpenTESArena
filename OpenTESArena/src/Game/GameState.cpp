@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <tuple>
 
 #include "Game.h"
@@ -13,6 +14,7 @@
 #include "../Assets/INFFile.h"
 #include "../Assets/MIFFile.h"
 #include "../Assets/RMDFile.h"
+#include "../Assets/TextAssetLibrary.h"
 #include "../Assets/TextureManager.h"
 #include "../Audio/MusicLibrary.h"
 #include "../Combat/CombatLogic.h"
@@ -32,6 +34,7 @@
 #include "../Stats/CharacterRaceLibrary.h"
 #include "../Time/ArenaClockUtils.h"
 #include "../Time/ArenaDateUtils.h"
+#include "../Time/ArenaHolidayUtils.h"
 #include "../Time/ClockLibrary.h"
 #include "../UI/TextAlignment.h"
 #include "../UI/TextRenderUtils.h"
@@ -326,6 +329,7 @@ void GameState::init(ArenaRandom &random)
 	this->updateWeatherList(random, exeData);
 
 	this->dateTime.clear();
+	this->shownHolidayDayOfYear = -1;
 	this->weatherInst = WeatherInstance();
 }
 
@@ -338,6 +342,7 @@ void GameState::clearSession()
 	this->locationIndex = -1;
 
 	this->dateTime.clear();
+	this->shownHolidayDayOfYear = -1;
 	this->chasmAnimSeconds = 0.0;
 
 	this->travelData = std::nullopt;
@@ -1332,7 +1337,7 @@ void GameState::tickGameClock(double dt, Game &game)
 	const int newHour = this->dateTime.getClockHours24();
 
 	const ExeData &exeData = BinaryAssetLibrary::getInstance().getExeData();
-	const int currentDay = this->dateTime.getDay();
+	const int dayOfYear = ArenaHolidayUtils::getDayOfYear(this->dateTime.minutes);
 	const bool isNightForEncounters = ArenaClockUtils::isNightForEncounters(newHour);
 	const ArenaEnvironmentType environmentType = this->getEnvironmentType();
 	const ArenaBuildingType buildingType = this->getBuildingType();
@@ -1340,6 +1345,30 @@ void GameState::tickGameClock(double dt, Game &game)
 	const WorldDouble3 playerPosition = player.getEyePosition();
 	const MapDefinition &activeMapDef = this->getActiveMapDef();
 	const MapType activeMapType = activeMapDef.getMapType();
+	if ((activeMapType == MapType::City) && (this->shownHolidayDayOfYear != dayOfYear))
+	{
+		// Consider this day resolved even when it is not a holiday, so the check runs once per day
+		// in the city. Leaving the city before the check lets the popup appear on return.
+		this->shownHolidayDayOfYear = dayOfYear;
+
+		int holidayIndex;
+		const Span<const uint16_t> holidayDates(exeData.calendar.holidayDates, static_cast<int>(std::size(exeData.calendar.holidayDates)));
+		if (ArenaHolidayUtils::tryGetHolidayIndex(dayOfYear, holidayDates, &holidayIndex))
+		{
+			const ArenaTemplateDat &templateDat = TextAssetLibrary::getInstance().templateDat;
+			const int templateDatKey = ArenaHolidayUtils::PopupTemplateDatBaseKey + holidayIndex;
+			const ArenaTemplateDatEntry &entry = templateDat.getEntry(templateDatKey);
+			if ((entry.key == templateDatKey) && !entry.values.empty())
+			{
+				const int valueIndex = game.random.next(static_cast<int>(entry.values.size()));
+				const std::string &entryText = entry.values[valueIndex];
+				const std::string entrySubstitutedText = game.dialogueManager.getSubstitutedText(entryText.c_str());
+				GameWorldUI::showTextPopUp(entrySubstitutedText.c_str(), GameWorldUiView::StatusPopUpFontName, TextAlignment::TopLeft);
+				DebugLogFormat("Holiday: %s.", exeData.calendar.holidayNames[holidayIndex].c_str());
+			}
+		}
+	}
+
 	const EntityChunkManager &entityChunkManager = game.sceneManager.entityChunkManager;
 	ArenaRandom &arenaRandom = game.arenaRandom;
 
@@ -1385,7 +1414,7 @@ void GameState::tickGameClock(double dt, Game &game)
 		const int terrainType = 0; //@todo: Pass in terrain type (temperate/desert/mountain?)
 		int encounterChance;
 		int encounterChanceTableIndex;
-		ArenaEntityUtils::getEncounterParameters(environmentType, buildingType, isTrespassing, isPlayerCamping, terrainType, newHour, currentDay, exeData, &encounterChance, &encounterChanceTableIndex);
+		ArenaEntityUtils::getEncounterParameters(environmentType, buildingType, isTrespassing, isPlayerCamping, terrainType, newHour, dayOfYear, exeData, &encounterChance, &encounterChanceTableIndex);
 
 		if (encounterChance > arenaRandom.next(100))
 		{

@@ -195,6 +195,7 @@ private:
 	ArenaWeatherType worldMapWeathers[WORLD_MAP_WEATHER_QUADRANT_COUNT];
 
 	ArenaDateTime dateTime;
+	int shownHolidayDayOfYear; // Day of year the city holiday text was considered. -1 if never.
 	double chasmAnimSeconds;
 
 	WeatherDefinition weatherDef;

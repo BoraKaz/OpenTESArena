@@ -1,3 +1,5 @@
+#include <iterator>
+
 #include "DialogueFunctions.h"
 #include "../Assets/BinaryAssetLibrary.h"
 #include "../Assets/TextAssetLibrary.h"
@@ -5,6 +7,7 @@
 #include "../Math/ArenaMathUtils.h"
 #include "../Player/Player.h"
 #include "../Stats/CharacterRaceLibrary.h"
+#include "../Time/ArenaHolidayUtils.h"
 #include "../World/MapType.h"
 #include "../WorldMap/ArenaLocationUtils.h"
 
@@ -323,7 +326,11 @@ std::string DialogueFunctions::get_hc(Game &game)
 
 std::string DialogueFunctions::get_hod(Game &game)
 {
-	return "%hod";
+	const ExeData &exeData = BinaryAssetLibrary::getInstance().getExeData();
+	const int dayOfYear = ArenaHolidayUtils::getDayOfYear(game.gameState.getDateTime().minutes);
+	const Span<const uint16_t> holidayDates(exeData.calendar.holidayDates, static_cast<int>(std::size(exeData.calendar.holidayDates)));
+	const int holidayIndex = ArenaHolidayUtils::getNearestHolidayIndex(dayOfYear, holidayDates);
+	return game.dialogueManager.getRandomTemplateDatEntryValue(ArenaHolidayUtils::DescriptionTemplateDatBaseKey + holidayIndex);
 }
 
 std::string DialogueFunctions::get_jok(Game &game)
@@ -389,12 +396,21 @@ std::string DialogueFunctions::get_ne(Game &game)
 
 std::string DialogueFunctions::get_nh(Game &game)
 {
-	return "%nh";
+	const ExeData &exeData = BinaryAssetLibrary::getInstance().getExeData();
+	const int dayOfYear = ArenaHolidayUtils::getDayOfYear(game.gameState.getDateTime().minutes);
+	const Span<const uint16_t> holidayDates(exeData.calendar.holidayDates, static_cast<int>(std::size(exeData.calendar.holidayDates)));
+	const int holidayIndex = ArenaHolidayUtils::getNearestHolidayIndex(dayOfYear, holidayDates);
+	return exeData.calendar.holidayNames[holidayIndex];
 }
 
 std::string DialogueFunctions::get_nhd(Game &game)
 {
-	return "%nhd";
+	const ExeData &exeData = BinaryAssetLibrary::getInstance().getExeData();
+	const int dayOfYear = ArenaHolidayUtils::getDayOfYear(game.gameState.getDateTime().minutes);
+	const Span<const uint16_t> holidayDates(exeData.calendar.holidayDates, static_cast<int>(std::size(exeData.calendar.holidayDates)));
+	const int holidayIndex = ArenaHolidayUtils::getNearestHolidayIndex(dayOfYear, holidayDates);
+	const int holidayDay = holidayDates[holidayIndex];
+	return ArenaHolidayUtils::makeHolidayDateString(holidayDay, exeData);
 }
 
 std::string DialogueFunctions::get_non(Game &game)

@@ -1149,8 +1149,12 @@ void ArenaEntityUtils::getEncounterParameters(ArenaEnvironmentType currentEnviro
 
 	// Override encounterChance for night time for specific holidays.
 	// One day later than the dates in holidayDates are used.
-	constexpr int dayAfterTalesAndTallow = 243;
-	constexpr int dayAfterWitchesFestival = 283;
+	constexpr int talesAndTallowIndex = 10;
+	constexpr int witchesFestivalIndex = 11;
+	DebugAssertIndex(exeData.calendar.holidayDates, talesAndTallowIndex);
+	DebugAssertIndex(exeData.calendar.holidayDates, witchesFestivalIndex);
+	const int dayAfterTalesAndTallow = exeData.calendar.holidayDates[talesAndTallowIndex] + 1;
+	const int dayAfterWitchesFestival = exeData.calendar.holidayDates[witchesFestivalIndex] + 1;
 
 	if (encounterChance != 0 && isNightTime && (dayOfYear == dayAfterTalesAndTallow || dayOfYear == dayAfterWitchesFestival))
 	{
