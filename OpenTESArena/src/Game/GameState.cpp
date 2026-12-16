@@ -1704,7 +1704,8 @@ void GameState::tickPlayerEffectChanges(const PlayerEffectsState &currentEffects
 void GameState::tickPlayerAttack(double dt, Game &game)
 {
 	Player &player = game.player;
-	player.weaponAnimInst.update(dt);
+	const double gameplaySpeedMultiplier = game.options.getMisc_GameplaySpeedMultiplier();
+	player.weaponAnimInst.update(dt * gameplaySpeedMultiplier);
 
 	const InputManager &inputManager = game.inputManager;
 

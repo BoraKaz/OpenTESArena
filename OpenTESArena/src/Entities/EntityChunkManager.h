@@ -248,7 +248,7 @@ private:
 		JPH::PhysicsSystem &physicsSystem, TextureManager &textureManager, Renderer &renderer);
 
 	void updateCitizenBehaviors(double dt, const WorldDouble2 &playerPositionXZ, bool isPlayerMoving, bool isPlayerWeaponSheathed,
-		Random &random, JPH::PhysicsSystem &physicsSystem, const VoxelChunkManager &voxelChunkManager);
+		Random &random, JPH::PhysicsSystem &physicsSystem, const VoxelChunkManager &voxelChunkManager, double gameplaySpeedMultiplier);
 
 	void updateEnemyBehaviors(double dt, const WorldDouble3 &playerPosition, Player &player, Game &game);
 

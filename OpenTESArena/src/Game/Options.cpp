@@ -63,6 +63,7 @@ namespace
 		{ Options::Key_Misc_ShowCompass, Options::OptionType_Misc_ShowCompass },
 		{ Options::Key_Misc_ChunkDistance, Options::OptionType_Misc_ChunkDistance },
 		{ Options::Key_Misc_StarDensity, Options::OptionType_Misc_StarDensity },
+		{ Options::Key_Misc_GameplaySpeed, Options::OptionType_Misc_GameplaySpeed },
 		{ Options::Key_Misc_PlayerHasLight, Options::OptionType_Misc_PlayerHasLight },
 		{ Options::Key_Misc_EnableValidationLayers, Options::OptionType_Misc_EnableValidationLayers }
 	};

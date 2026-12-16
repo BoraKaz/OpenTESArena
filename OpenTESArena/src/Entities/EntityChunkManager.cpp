@@ -1396,7 +1396,7 @@ void EntityChunkManager::populateChunk(EntityChunk &entityChunk, const VoxelChun
 }
 
 void EntityChunkManager::updateCitizenBehaviors(double dt, const WorldDouble2 &playerPositionXZ, bool isPlayerMoving, bool isPlayerWeaponSheathed,
-	Random &random, JPH::PhysicsSystem &physicsSystem, const VoxelChunkManager &voxelChunkManager)
+	Random &random, JPH::PhysicsSystem &physicsSystem, const VoxelChunkManager &voxelChunkManager, double gameplaySpeedMultiplier)
 {
 	JPH::BodyInterface &bodyInterface = physicsSystem.GetBodyInterface();
 
@@ -1562,7 +1562,7 @@ void EntityChunkManager::updateCitizenBehaviors(double dt, const WorldDouble2 &p
 				}
 			}
 
-			const Double2 entityVelocity = entityDir.getXZ() * ArenaCitizenUtils::MOVE_SPEED_PER_SECOND;
+			const Double2 entityVelocity = entityDir.getXZ() * (ArenaCitizenUtils::MOVE_SPEED_PER_SECOND * gameplaySpeedMultiplier);
 			const JPH::Vec3 newEntityPhysicsVelocity(static_cast<float>(entityVelocity.x), 0.0f, static_cast<float>(entityVelocity.y));
 			bodyInterface.SetLinearVelocity(physicsBodyID, newEntityPhysicsVelocity);
 		}
@@ -1571,6 +1571,7 @@ void EntityChunkManager::updateCitizenBehaviors(double dt, const WorldDouble2 &p
 
 void EntityChunkManager::updateEnemyBehaviors(double dt, const WorldDouble3 &playerPosition, Player &player, Game &game)
 {
+	const double gameplaySpeedMultiplier = game.options.getMisc_GameplaySpeedMultiplier();
 	const VoxelChunkManager &voxelChunkManager = game.sceneManager.voxelChunkManager;
 	Random &random = game.random;
 	JPH::PhysicsSystem &physicsSystem = game.physicsSystem;
@@ -1667,7 +1668,7 @@ void EntityChunkManager::updateEnemyBehaviors(double dt, const WorldDouble3 &pla
 			if (!isCloseEnoughToStartAttackPlayer)
 			{
 				constexpr double entityMoveSpeed = 1.50;
-				const Double2 entityVelocity = entityDir.getXZ() * entityMoveSpeed;
+				const Double2 entityVelocity = entityDir.getXZ() * (entityMoveSpeed * gameplaySpeedMultiplier);
 
 				const WorldDouble2 attemptedNextPosition = entityPositionXZ + (entityVelocity * dt);
 				const CoordDouble2 attemptedNextCoord = VoxelUtils::worldPointToCoord(attemptedNextPosition);
@@ -1716,7 +1717,7 @@ void EntityChunkManager::updateEnemyBehaviors(double dt, const WorldDouble3 &pla
 					continue;
 				}
 
-				enemyBehaviorState.secondsTillNextAttack -= dt;
+				enemyBehaviorState.secondsTillNextAttack -= dt * gameplaySpeedMultiplier;
 				if (enemyBehaviorState.secondsTillNextAttack > 0.0)
 				{
 					continue;
@@ -2284,10 +2285,17 @@ void EntityChunkManager::updatePrePhysicsStep(double dt, Span<const ChunkInt2> a
 		this->updateFadedElevatedPlatforms(entityChunk, voxelChunk, ceilingScale, physicsSystem);
 	}
 
+	const double gameplaySpeedMultiplier = game.options.getMisc_GameplaySpeedMultiplier();
 	for (const EntityInstance &entityInst : this->entities.values)
 	{
+		const EntityDefinition &entityDef = this->getEntityDef(entityInst.defID);
+		const bool scaleAnimSpeed = (entityDef.type == EntityDefinitionType::Enemy) ||
+			(entityDef.type == EntityDefinitionType::Citizen) ||
+			(entityDef.type == EntityDefinitionType::StaticNPC);
+		const double animDt = scaleAnimSpeed ? (dt * gameplaySpeedMultiplier) : dt;
+
 		EntityAnimationInstance &animInst = this->animInsts.get(entityInst.animInstID);
-		animInst.update(dt);
+		animInst.update(animDt);
 	}
 
 	this->occupiedVoxels.clear();
@@ -2306,7 +2314,7 @@ void EntityChunkManager::updatePrePhysicsStep(double dt, Span<const ChunkInt2> a
 		this->occupiedVoxels.emplace(entityWorldVoxelXZ, entityInst.instanceID);
 	}
 
-	this->updateCitizenBehaviors(dt, playerPositionXZ, isPlayerMoving, isPlayerWeaponSheathed, random, physicsSystem, voxelChunkManager);
+	this->updateCitizenBehaviors(dt, playerPositionXZ, isPlayerMoving, isPlayerWeaponSheathed, random, physicsSystem, voxelChunkManager, gameplaySpeedMultiplier);
 	this->updateEnemyBehaviors(dt, playerPosition, player, game);
 
 	if (player.vehicleState.isInVehicle())

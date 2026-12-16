@@ -122,6 +122,11 @@ ChunkDistance=1
 # 0: classic, 1: moderate, 2: high
 StarDensity=0
 
+# Scales NPC animation, NPC movement, and player weapon swings.
+# Player movement and the game clock stay the same.
+# 0: slow (0.65x), 1: medium (1x), 2: fast (1.5x)
+GameplaySpeed=1
+
 # Whether the player has a light attached like in the original game.
 PlayerHasLight=true
 

@@ -97,6 +97,8 @@ public:
 	static constexpr int MAX_CHUNK_DISTANCE = 32;
 	static constexpr int MIN_STAR_DENSITY_MODE = 0;
 	static constexpr int MAX_STAR_DENSITY_MODE = 2;
+	static constexpr int MIN_GAMEPLAY_SPEED = 0;
+	static constexpr int MAX_GAMEPLAY_SPEED = 2;
 	static constexpr int MIN_PROFILER_LEVEL = 0;
 	static constexpr int MAX_PROFILER_LEVEL = 3;
 
@@ -198,8 +200,17 @@ void set##section##_##name(const std::string &value) \
 	OPTION_BOOL(Misc, ShowCompass)
 	OPTION_INT(Misc, ChunkDistance, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE)
 	OPTION_INT(Misc, StarDensity, MIN_STAR_DENSITY_MODE, MAX_STAR_DENSITY_MODE)
+	OPTION_INT(Misc, GameplaySpeed, MIN_GAMEPLAY_SPEED, MAX_GAMEPLAY_SPEED)
 	OPTION_BOOL(Misc, PlayerHasLight)
 	OPTION_BOOL(Misc, EnableValidationLayers)
+
+	// Slow / medium / fast. Medium keeps the previous NPC and weapon speeds.
+	double getMisc_GameplaySpeedMultiplier() const
+	{
+		constexpr double multipliers[] = { 0.65, 1.0, 1.50 };
+		const int index = this->getMisc_GameplaySpeed();
+		return multipliers[index];
+	}
 
 	void setDefaultDirectory(const std::string &path);
 	void setChangesDirectory(const std::string &path);

@@ -55,6 +55,7 @@ namespace OptionsUiModel
 	const std::string SHOW_INTRO_NAME = "Show Intro";
 	const std::string CHUNK_DISTANCE_NAME = "Chunk Distance";
 	const std::string STAR_DENSITY_NAME = "Star Density";
+	const std::string GAMEPLAY_SPEED_NAME = "Gameplay Speed";
 	const std::string PLAYER_HAS_LIGHT_NAME = "Player Has Light";
 
 	// Dev.

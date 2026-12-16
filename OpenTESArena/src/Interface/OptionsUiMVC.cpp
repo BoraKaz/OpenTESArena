@@ -522,6 +522,20 @@ OptionsUiModel::OptionGroup OptionsUiModel::makeMiscOptionGroup(Game &game)
 {
 	const Options &options = game.options;
 
+	auto gameplaySpeedOption = std::make_unique<OptionsUiModel::IntOption>(
+		OptionsUiModel::GAMEPLAY_SPEED_NAME,
+		"Scales NPC animation, NPC movement, and weapon swing speed.\nPlayer movement and the game clock stay the same.\n\nSlow\nMedium\nFast",
+		options.getMisc_GameplaySpeed(),
+		1,
+		Options::MIN_GAMEPLAY_SPEED,
+		Options::MAX_GAMEPLAY_SPEED,
+		std::vector<std::string> { "Slow", "Medium", "Fast" },
+		[&game](int value)
+	{
+		Options &options = game.options;
+		options.setMisc_GameplaySpeed(value);
+	});
+
 	auto showCompassOption = std::make_unique<OptionsUiModel::BoolOption>(
 		OptionsUiModel::SHOW_COMPASS_NAME,
 		options.getMisc_ShowCompass(),
@@ -579,6 +593,7 @@ OptionsUiModel::OptionGroup OptionsUiModel::makeMiscOptionGroup(Game &game)
 	});
 
 	OptionGroup group;
+	group.emplace_back(std::move(gameplaySpeedOption));
 	group.emplace_back(std::move(showCompassOption));
 	group.emplace_back(std::move(showIntroOption));
 	group.emplace_back(std::move(chunkDistanceOption));
