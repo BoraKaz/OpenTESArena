@@ -104,5 +104,11 @@ FetchContent_Declare(
     SOURCE_SUBDIR "Build")
 FetchContent_MakeAvailable(JoltPhysics)
 
+# GCC 13 and newer treat a known false positive in Jolt's Float3::operator[]
+# as -Werror=array-bounds, which fails the bundled Jolt 5.5.0 build.
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13)
+	target_compile_options(Jolt PRIVATE -Wno-array-bounds)
+endif ()
+
 ADD_SUBDIRECTORY(components)
 ADD_SUBDIRECTORY(OpenTESArena)
