@@ -65,3 +65,11 @@ cmake_install.cmake
 
 # macOS Finder
 .DS_STORE
+
+# Local copies of Bethesda's freeware Arena data. Do not commit these.
+data/ARENA/
+data/ARENACD/
+data/ArenaSaves/
+data/eawpats/
+Arena106.exe
+Arena106Setup.zip
