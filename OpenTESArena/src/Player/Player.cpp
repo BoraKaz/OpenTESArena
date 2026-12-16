@@ -753,25 +753,23 @@ void Player::accelerate(const Double3 &direction, double magnitude, double dt)
 	if (this->movementType == PlayerMovementType::Default)
 	{
 		const Double3 oldVelocity = this->getPhysicsVelocity();
-		Double3 newVelocity = oldVelocity + (direction * (magnitude * dt));
+		const double oldSpeed = oldVelocity.getXZ().length();
+		const double moveSpeed = this->getMaxMoveSpeed();
+		const double clampedSpeed = moveSpeed * PlayerConstants::CLAMPED_MOVE_SPEED_PERCENT;
+		const double newSpeed = std::min(oldSpeed + (magnitude * dt), clampedSpeed);
+
+		// Aim horizontal velocity at the keys being held. Adding acceleration on top of
+		// the old velocity makes W + A/D slide before the clamp catches up.
+		Double3 newVelocity(directionXZ.x * newSpeed, oldVelocity.y, directionXZ.y * newSpeed);
 		if (!std::isfinite(newVelocity.length()))
 		{
 			return;
 		}
 
-		const double moveSpeed = this->getMaxMoveSpeed();
-		const double clampedSpeed = moveSpeed * PlayerConstants::CLAMPED_MOVE_SPEED_PERCENT;
-		Double2 newVelocityXZ = newVelocity.getXZ();
-		if (newVelocityXZ.length() > clampedSpeed)
+		if (newSpeed < Constants::Epsilon)
 		{
-			newVelocityXZ = newVelocityXZ.normalized() * clampedSpeed;
-		}
-
-		newVelocity.x = newVelocityXZ.x;
-		newVelocity.z = newVelocityXZ.y;
-		if (newVelocity.length() < Constants::Epsilon)
-		{
-			newVelocity = Double3::Zero;
+			newVelocity.x = 0.0;
+			newVelocity.z = 0.0;
 		}
 
 		this->climbingState.isAccelerationValidForClimbing = this->groundState.onGround && !this->vehicleState.isInVehicle() && isAccelerationForward && isPushingEnoughToClimb;
