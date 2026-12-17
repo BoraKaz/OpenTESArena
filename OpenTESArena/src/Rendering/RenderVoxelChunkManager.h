@@ -7,6 +7,7 @@
 #include "RenderDrawCall.h"
 #include "RenderMaterialUtils.h"
 #include "RenderShaderUtils.h"
+#include "RenderTextureAtlas.h"
 #include "RenderVoxelChunk.h"
 #include "../Voxels/VoxelChasmDefinition.h"
 #include "../World/SpecializedChunkManager.h"
@@ -23,12 +24,17 @@ class VoxelFrustumCullingChunkManager;
 
 struct RenderCamera;
 struct RenderDrawCommandList;
+struct VoxelFaceCombineChunk;
 struct VoxelFrustumCullingChunk;
 
 struct RenderVoxelLoadedTexture
 {
 	TextureAsset textureAsset;
-	ScopedObjectTextureRef objectTextureRef;
+	ScopedObjectTextureRef objectTextureRef; // Full texture for doors, diagonals, and faces that still wrap in 0-1.
+
+	// Shared atlas texture when this voxel texture was packed. -1 when it was not.
+	ObjectTextureID atlasTextureID;
+	RenderTextureAtlasEntry atlasEntry;
 
 	void init(const TextureAsset &textureAsset, ScopedObjectTextureRef &&objectTextureRef);
 };
@@ -59,35 +65,16 @@ struct RenderVoxelLoadedChasmTextureKey
 	void init(VoxelChasmDefID chasmDefID, int chasmFloorListIndex, int chasmWallIndex);
 };
 
-// Allocated vertex buffer in model space, reusable at the same voxel span in any chunk (transformed by the world space uniform in that chunk).
-struct RenderVoxelCombinedFaceVertexBuffer
-{
-	int voxelWidth, voxelHeight;
-	VoxelShapeDefID shapeDefID;
-	VoxelFacing3D facing;
-
-	VertexPositionBufferID positionBufferID;
-	VertexAttributeBufferID normalBufferID;
-	VertexAttributeBufferID texCoordBufferID;
-
-	RenderVoxelCombinedFaceVertexBuffer();
-};
-
 class RenderVoxelChunkManager final : public SpecializedChunkManager<RenderVoxelChunk>
 {
 private:
-	// For combined voxel faces.
-	IndexBufferID defaultQuadIndexBufferID;
-
 	// Shared by all lava chasm draw calls.
 	RenderMaterialInstanceID lavaChasmMaterialInstID;
 
 	std::vector<RenderVoxelLoadedTexture> textures; // Includes chasm walls.
+	std::vector<RenderTextureAtlas> textureAtlases;
 	std::vector<RenderVoxelLoadedChasmFloorTexture> chasmFloorTextures;
 	std::vector<RenderVoxelLoadedChasmTextureKey> chasmTextureKeys; // Points into floor lists and wall textures.
-
-	// For reusing model space vertex buffers between chunks.
-	std::vector<RenderVoxelCombinedFaceVertexBuffer> combinedFaceVertexBuffers;
 
 	std::vector<RenderMaterial> materials;
 
@@ -101,16 +88,15 @@ private:
 	void loadChunkTextures(const VoxelChunk &voxelChunk, const VoxelChunkManager &voxelChunkManager, TextureManager &textureManager, Renderer &renderer);
 	void loadChunkNonCombinedVoxelMeshBuffers(RenderVoxelChunk &renderChunk, const VoxelChunk &voxelChunk, double ceilingScale, Renderer &renderer);
 
-	void updateChunkCombinedVoxelDrawCalls(RenderVoxelChunk &renderChunk, Span<const VoxelInt3> dirtyVoxelPositions, const WorldDouble3 &floatingOriginPoint,
-		const VoxelChunk &voxelChunk, const VoxelFaceCombineChunk &faceCombineChunk, const VoxelChunkManager &voxelChunkManager, double ceilingScale,
-		double chasmAnimPercent, Renderer &renderer);
+	void rebuildChunkCombinedFaceBatches(RenderVoxelChunk &renderChunk, const WorldDouble3 &floatingOriginPoint, const VoxelChunk &voxelChunk,
+		const VoxelFaceCombineChunk &faceCombineChunk, const VoxelChunkManager &voxelChunkManager, double ceilingScale, Renderer &renderer);
 	void updateChunkDiagonalVoxelDrawCalls(RenderVoxelChunk &renderChunk, Span<const VoxelInt3> dirtyVoxelPositions, const WorldDouble3 &floatingOriginPoint,
 		const VoxelChunk &voxelChunk, const VoxelChunkManager &voxelChunkManager, double ceilingScale, Renderer &renderer);
 	void updateChunkDoorVoxelDrawCalls(RenderVoxelChunk &renderChunk, Span<const VoxelInt3> dirtyVoxelPositions, const WorldDouble3 &floatingOriginPoint,
 		const VoxelChunk &voxelChunk, const VoxelChunkManager &voxelChunkManager, double ceilingScale, Renderer &renderer);
 
-	void clearChunkCombinedVoxelDrawCalls(RenderVoxelChunk &renderChunk, Span<const VoxelFaceCombineResultID> dirtyFaceCombineResultIDs);
 	void clearChunkNonCombinedVoxelDrawCalls(RenderVoxelChunk &renderChunk, Span<const VoxelInt3> dirtyVoxelPositions, Renderer &renderer);
+	void clearTextureAtlases();
 
 	void rebuildDrawCallsList(const VoxelFrustumCullingChunkManager &voxelFrustumCullingChunkManager);
 public:

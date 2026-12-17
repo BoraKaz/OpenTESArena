@@ -10,19 +10,24 @@
 #include "../Math/Matrix4.h"
 #include "../Voxels/VoxelChunk.h"
 #include "../Voxels/VoxelDoorUtils.h"
-#include "../Voxels/VoxelFaceCombineChunk.h"
 #include "../Voxels/VoxelUtils.h"
 #include "../World/Chunk.h"
 
 class Renderer;
 
-struct RenderVoxelCombinedFaceDrawCallEntry
+// Several combined faces that share a material, drawn with one mesh in chunk space.
+struct RenderVoxelCombinedFaceBatch
 {
-	VoxelInt3 min, max;
-	int transformIndex; // Allocated from transform heap, points to model matrix.
+	VoxelInt3 min, max; // Inclusive bounds for frustum culling.
+	VertexPositionBufferID positionBufferID;
+	VertexAttributeBufferID normalBufferID;
+	VertexAttributeBufferID texCoordBufferID;
+	IndexBufferID indexBufferID;
 	RenderDrawCall drawCall;
 
-	RenderVoxelCombinedFaceDrawCallEntry();
+	RenderVoxelCombinedFaceBatch();
+
+	void freeBuffers(Renderer &renderer);
 };
 
 struct RenderVoxelNonCombinedDrawCallEntry
@@ -63,10 +68,11 @@ struct RenderVoxelChunk final : public Chunk
 	std::vector<RenderMeshInstance> meshInsts;
 	std::unordered_map<VoxelShapeDefID, RenderMeshInstID> meshInstMappings;
 
-	// Mappings of combined face IDs to their draw call and transform.
-	// @todo ideally this'd be a RecyclablePool for faster iteration but RenderVoxelChunkManager::updateChunkCombinedVoxelDrawCalls() would want an emplace(key, value) function which RecyclablePool doesn't have, it has alloc() which doesn't let us use the VoxelFaceCombineResultID from the loop
-	// - RecyclablePool::emplace() would check that the given key is not used
-	std::unordered_map<VoxelFaceCombineResultID, RenderVoxelCombinedFaceDrawCallEntry> combinedFaceDrawCallEntries;
+	// Combined faces grouped by material so an atlas texture is one draw call instead of one per face.
+	std::vector<RenderVoxelCombinedFaceBatch> combinedFaceBatches;
+	int combinedFaceTransformIndex; // Chunk-origin matrix shared by combinedFaceBatches.
+	double combinedFaceCeilingScale; // Ceiling scale baked into combinedFaceBatches. Negative if unset.
+	bool combinedFaceBatchesDirty;
 
 	std::vector<RenderVoxelNonCombinedDrawCallEntry> nonCombinedDrawCallEntries; // One draw call + transform per non-combined voxel. Owned by this chunk.
 	std::vector<RenderVoxelDoorDrawCallsEntry> doorDrawCallsEntries; // Draw calls + transforms for door voxel. Owned by this chunk.

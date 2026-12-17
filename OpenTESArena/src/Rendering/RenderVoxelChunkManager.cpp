@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <optional>
 
@@ -6,7 +7,9 @@
 #include "RenderVoxelChunkManager.h"
 #include "Renderer.h"
 #include "RendererUtils.h"
+#include "../Assets/TextureBuilder.h"
 #include "../Assets/TextureManager.h"
+#include "../Math/Constants.h"
 #include "../Voxels/VoxelChunkManager.h"
 #include "../Voxels/VoxelDoorUtils.h"
 #include "../Voxels/VoxelFaceCombineChunkManager.h"
@@ -50,9 +53,85 @@ namespace
 		double meshLightPercent;
 	};
 
+	// SoftwareRenderer vertex-shades at most 1024 triangles and clips into a 4096-triangle buffer.
+	// Stay under that so one atlased batch cannot overflow the software path.
+	constexpr int MAX_COMBINED_FACE_BATCH_QUADS = 128;
+
+	bool IsZeroTexCoord(double value)
+	{
+		return std::abs(value) <= Constants::Epsilon;
+	}
+
+	bool IsOneTexCoord(double value)
+	{
+		return std::abs(value - 1.0) <= Constants::Epsilon;
+	}
+
+	Double3 BilerpDouble3(const Double3 &c00, const Double3 &c10, const Double3 &c11, const Double3 &c01, double u, double v)
+	{
+		const Double3 edge0 = (c00 * (1.0 - u)) + (c10 * u);
+		const Double3 edge1 = (c01 * (1.0 - u)) + (c11 * u);
+		return (edge0 * (1.0 - v)) + (edge1 * v);
+	}
+
+	void WriteAtlasTexCoord(double sourceU, double sourceV, const RenderTextureAtlasEntry &atlasEntry, double *outU, double *outV)
+	{
+		const double u0 = static_cast<double>(atlasEntry.x) / static_cast<double>(RenderTextureAtlas::WIDTH);
+		const double v0 = static_cast<double>(atlasEntry.y) / static_cast<double>(RenderTextureAtlas::HEIGHT);
+		const double uSpan = static_cast<double>(atlasEntry.width) / static_cast<double>(RenderTextureAtlas::WIDTH);
+		const double vSpan = static_cast<double>(atlasEntry.height) / static_cast<double>(RenderTextureAtlas::HEIGHT);
+		*outU = u0 + (sourceU * uSpan * Constants::JustBelowOne);
+		*outV = v0 + (sourceV * vSpan * Constants::JustBelowOne);
+	}
+
+	// Packs an 8-bit voxel texture into the current atlas, allocating another atlas when the current one is full.
+	void TryAddTextureToAtlas(const TextureBuilder &textureBuilder, std::vector<RenderTextureAtlas> &textureAtlases, Renderer &renderer,
+		RenderVoxelLoadedTexture *loadedTexture)
+	{
+		if (textureBuilder.bytesPerTexel != 1)
+		{
+			return;
+		}
+
+		const int width = textureBuilder.width;
+		const int height = textureBuilder.height;
+		if ((width <= 0) || (height <= 0) || (width > RenderTextureAtlas::WIDTH) || (height > RenderTextureAtlas::HEIGHT))
+		{
+			return;
+		}
+
+		RenderTextureAtlasEntry atlasEntry;
+		if (!textureAtlases.empty())
+		{
+			RenderTextureAtlas &atlas = textureAtlases.back();
+			if (atlas.tryAdd(textureBuilder, &atlasEntry))
+			{
+				loadedTexture->atlasTextureID = atlas.getTextureID();
+				loadedTexture->atlasEntry = atlasEntry;
+				return;
+			}
+		}
+
+		RenderTextureAtlas newAtlas;
+		if (!newAtlas.init(renderer))
+		{
+			return;
+		}
+
+		if (!newAtlas.tryAdd(textureBuilder, &atlasEntry))
+		{
+			newAtlas.free();
+			return;
+		}
+
+		loadedTexture->atlasTextureID = newAtlas.getTextureID();
+		loadedTexture->atlasEntry = atlasEntry;
+		textureAtlases.emplace_back(std::move(newAtlas));
+	}
+
 	// Loads the given voxel definition's textures into the voxel textures list if they haven't been loaded yet.
 	void LoadVoxelDefTextures(const VoxelTextureDefinition &voxelTextureDef, std::vector<RenderVoxelLoadedTexture> &textures,
-		TextureManager &textureManager, Renderer &renderer)
+		std::vector<RenderTextureAtlas> &textureAtlases, TextureManager &textureManager, Renderer &renderer)
 	{
 		for (int i = 0; i < voxelTextureDef.textureCount; i++)
 		{
@@ -88,6 +167,7 @@ namespace
 				ScopedObjectTextureRef voxelTextureRef(textureID, renderer);
 				RenderVoxelLoadedTexture newTexture;
 				newTexture.init(textureAsset, std::move(voxelTextureRef));
+				TryAddTextureToAtlas(textureBuilder, textureAtlases, renderer, &newTexture);
 				textures.emplace_back(std::move(newTexture));
 			}
 		}
@@ -328,12 +408,127 @@ namespace
 
 		return translationMatrix * (rotationMatrix * scaleMatrix);
 	}
+
+	void WriteChunkCombinedFaceTransform(RenderVoxelChunk &renderChunk, const ChunkInt2 &chunkPos, const WorldDouble3 &floatingOriginPoint, double ceilingScale)
+	{
+		if (renderChunk.combinedFaceTransformIndex < 0)
+		{
+			return;
+		}
+
+		const WorldDouble3 chunkOrigin = MakeVoxelMeshPosition(chunkPos, VoxelInt3::Zero, ceilingScale);
+		const WorldDouble3 floatingChunkOrigin = chunkOrigin - floatingOriginPoint;
+		Matrix4d &modelMatrix = renderChunk.transformHeap.pool.values[renderChunk.combinedFaceTransformIndex];
+		modelMatrix = Matrix4d::translation(floatingChunkOrigin.x, floatingChunkOrigin.y, floatingChunkOrigin.z);
+	}
+
+	struct CombinedFaceBatchWrite
+	{
+		RenderMaterialID materialID;
+		RenderMaterialInstanceID materialInstID;
+		VoxelInt3 minVoxel;
+		VoxelInt3 maxVoxel;
+		int quadCount;
+		std::vector<double> positions;
+		std::vector<double> normals;
+		std::vector<double> texCoords;
+		std::vector<int32_t> indices;
+
+		CombinedFaceBatchWrite()
+		{
+			this->materialID = -1;
+			this->materialInstID = -1;
+			this->quadCount = 0;
+		}
+	};
+
+	int FindCombinedFaceBatchIndex(const std::vector<CombinedFaceBatchWrite> &batches, RenderMaterialID materialID, RenderMaterialInstanceID materialInstID)
+	{
+		for (int i = 0; i < static_cast<int>(batches.size()); i++)
+		{
+			const CombinedFaceBatchWrite &batch = batches[i];
+			if ((batch.materialID == materialID) && (batch.materialInstID == materialInstID) && (batch.quadCount < MAX_COMBINED_FACE_BATCH_QUADS))
+			{
+				return i;
+			}
+		}
+
+		return -1;
+	}
+
+	void ExpandBatchBounds(CombinedFaceBatchWrite &batch, const VoxelInt3 &faceMin, const VoxelInt3 &faceMax)
+	{
+		if (batch.quadCount == 0)
+		{
+			batch.minVoxel = faceMin;
+			batch.maxVoxel = faceMax;
+			return;
+		}
+
+		batch.minVoxel.x = std::min(batch.minVoxel.x, faceMin.x);
+		batch.minVoxel.y = std::min(batch.minVoxel.y, faceMin.y);
+		batch.minVoxel.z = std::min(batch.minVoxel.z, faceMin.z);
+		batch.maxVoxel.x = std::max(batch.maxVoxel.x, faceMax.x);
+		batch.maxVoxel.y = std::max(batch.maxVoxel.y, faceMax.y);
+		batch.maxVoxel.z = std::max(batch.maxVoxel.z, faceMax.z);
+	}
+
+	void AppendCombinedFaceQuad(CombinedFaceBatchWrite &batch, const Double3 positions[MeshUtils::VERTICES_PER_QUAD], const Double3 normals[MeshUtils::VERTICES_PER_QUAD],
+		const double texCoords[MeshUtils::VERTICES_PER_QUAD * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX], const VoxelInt3 &faceMin, const VoxelInt3 &faceMax)
+	{
+		ExpandBatchBounds(batch, faceMin, faceMax);
+
+		const int baseVertex = batch.quadCount * MeshUtils::VERTICES_PER_QUAD;
+		for (int vertexIndex = 0; vertexIndex < MeshUtils::VERTICES_PER_QUAD; vertexIndex++)
+		{
+			const Double3 &position = positions[vertexIndex];
+			batch.positions.emplace_back(position.x);
+			batch.positions.emplace_back(position.y);
+			batch.positions.emplace_back(position.z);
+
+			const Double3 &normal = normals[vertexIndex];
+			batch.normals.emplace_back(normal.x);
+			batch.normals.emplace_back(normal.y);
+			batch.normals.emplace_back(normal.z);
+
+			const int texCoordIndex = vertexIndex * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX;
+			batch.texCoords.emplace_back(texCoords[texCoordIndex]);
+			batch.texCoords.emplace_back(texCoords[texCoordIndex + 1]);
+		}
+
+		batch.indices.emplace_back(baseVertex);
+		batch.indices.emplace_back(baseVertex + 1);
+		batch.indices.emplace_back(baseVertex + 2);
+		batch.indices.emplace_back(baseVertex + 2);
+		batch.indices.emplace_back(baseVertex + 3);
+		batch.indices.emplace_back(baseVertex);
+		batch.quadCount++;
+	}
+
+	void AppendQuadToMaterialBatch(std::vector<CombinedFaceBatchWrite> &batches, RenderMaterialID materialID, RenderMaterialInstanceID materialInstID,
+		const Double3 positions[MeshUtils::VERTICES_PER_QUAD], const Double3 normals[MeshUtils::VERTICES_PER_QUAD],
+		const double texCoords[MeshUtils::VERTICES_PER_QUAD * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX], const VoxelInt3 &faceMin, const VoxelInt3 &faceMax)
+	{
+		int batchIndex = FindCombinedFaceBatchIndex(batches, materialID, materialInstID);
+		if (batchIndex < 0)
+		{
+			CombinedFaceBatchWrite newBatch;
+			newBatch.materialID = materialID;
+			newBatch.materialInstID = materialInstID;
+			batches.emplace_back(std::move(newBatch));
+			batchIndex = static_cast<int>(batches.size()) - 1;
+		}
+
+		AppendCombinedFaceQuad(batches[batchIndex], positions, normals, texCoords, faceMin, faceMax);
+	}
 }
 
 void RenderVoxelLoadedTexture::init(const TextureAsset &textureAsset, ScopedObjectTextureRef &&objectTextureRef)
 {
 	this->textureAsset = textureAsset;
 	this->objectTextureRef = std::move(objectTextureRef);
+	this->atlasTextureID = -1;
+	this->atlasEntry.clear();
 }
 
 RenderVoxelLoadedChasmFloorTexture::RenderVoxelLoadedChasmFloorTexture()
@@ -363,17 +558,6 @@ void RenderVoxelLoadedChasmTextureKey::init(VoxelChasmDefID chasmDefID, int chas
 	this->chasmWallIndex = chasmWallIndex;
 }
 
-RenderVoxelCombinedFaceVertexBuffer::RenderVoxelCombinedFaceVertexBuffer()
-{
-	this->voxelWidth = 0;
-	this->voxelHeight = 0;
-	this->shapeDefID = -1;
-	this->facing = static_cast<VoxelFacing3D>(-1);
-	this->positionBufferID = -1;
-	this->normalBufferID = -1;
-	this->texCoordBufferID = -1;
-}
-
 RenderVoxelMaterialInstanceEntry::RenderVoxelMaterialInstanceEntry()
 {
 	this->materialInstID = -1;
@@ -381,23 +565,11 @@ RenderVoxelMaterialInstanceEntry::RenderVoxelMaterialInstanceEntry()
 
 RenderVoxelChunkManager::RenderVoxelChunkManager()
 {
-	this->defaultQuadIndexBufferID = -1;
 	this->lavaChasmMaterialInstID = -1;
 }
 
 void RenderVoxelChunkManager::init(Renderer &renderer)
 {
-	// Populate default quad indices for combined voxel faces.
-	constexpr int indicesPerQuad = MeshUtils::INDICES_PER_QUAD;
-	this->defaultQuadIndexBufferID = renderer.createIndexBuffer(indicesPerQuad);
-	if (this->defaultQuadIndexBufferID < 0)
-	{
-		DebugLogError("Couldn't create default quad index buffer.");
-		return;
-	}
-
-	renderer.populateIndexBuffer(this->defaultQuadIndexBufferID, MeshUtils::DefaultQuadVertexIndices);
-
 	this->lavaChasmMaterialInstID = renderer.createMaterialInstance();
 	if (this->lavaChasmMaterialInstID < 0)
 	{
@@ -423,16 +595,21 @@ void RenderVoxelChunkManager::shutdown(Renderer &renderer)
 		this->lavaChasmMaterialInstID = -1;
 	}
 
-	if (this->defaultQuadIndexBufferID >= 0)
-	{
-		renderer.freeIndexBuffer(this->defaultQuadIndexBufferID);
-		this->defaultQuadIndexBufferID = -1;
-	}
-
 	this->textures.clear();
+	this->clearTextureAtlases();
 	this->chasmFloorTextures.clear();
 	this->chasmTextureKeys.clear();
 	this->drawCallsCache.clear();
+}
+
+void RenderVoxelChunkManager::clearTextureAtlases()
+{
+	for (RenderTextureAtlas &atlas : this->textureAtlases)
+	{
+		atlas.free();
+	}
+
+	this->textureAtlases.clear();
 }
 
 ObjectTextureID RenderVoxelChunkManager::getTextureID(const TextureAsset &textureAsset) const
@@ -485,7 +662,7 @@ void RenderVoxelChunkManager::loadChunkTextures(const VoxelChunk &voxelChunk, co
 {
 	for (const VoxelTextureDefinition &voxelTextureDef : voxelChunk.textureDefs)
 	{
-		LoadVoxelDefTextures(voxelTextureDef, this->textures, textureManager, renderer);
+		LoadVoxelDefTextures(voxelTextureDef, this->textures, this->textureAtlases, textureManager, renderer);
 	}
 
 	for (int i = 0; i < voxelChunkManager.getChasmDefCount(); i++)
@@ -572,184 +749,258 @@ void RenderVoxelChunkManager::loadChunkNonCombinedVoxelMeshBuffers(RenderVoxelCh
 	}
 }
 
-void RenderVoxelChunkManager::updateChunkCombinedVoxelDrawCalls(RenderVoxelChunk &renderChunk, Span<const VoxelInt3> dirtyVoxelPositions,
-	const WorldDouble3 &floatingOriginPoint, const VoxelChunk &voxelChunk, const VoxelFaceCombineChunk &faceCombineChunk,
-	const VoxelChunkManager &voxelChunkManager, double ceilingScale, double chasmAnimPercent, Renderer &renderer)
+void RenderVoxelChunkManager::rebuildChunkCombinedFaceBatches(RenderVoxelChunk &renderChunk, const WorldDouble3 &floatingOriginPoint,
+	const VoxelChunk &voxelChunk, const VoxelFaceCombineChunk &faceCombineChunk, const VoxelChunkManager &voxelChunkManager,
+	double ceilingScale, Renderer &renderer)
 {
 	const ChunkInt2 chunkPos = renderChunk.position;
-	std::unordered_map<VoxelFaceCombineResultID, RenderVoxelCombinedFaceDrawCallEntry> &combinedFaceDrawCallEntries = renderChunk.combinedFaceDrawCallEntries;
-	const UniformBufferID transformBufferID = renderChunk.transformHeap.uniformBufferID;
 
-	// @todo the VoxelFaceCombineResultID should've been freed from this pool when the floor became a chasm, it's trying to use the old Top face of the floor for the chasm mesh indicesList lookup
+	for (RenderVoxelCombinedFaceBatch &batch : renderChunk.combinedFaceBatches)
+	{
+		batch.freeBuffers(renderer);
+	}
 
+	renderChunk.combinedFaceBatches.clear();
+
+	std::vector<CombinedFaceBatchWrite> batchWrites;
 	const KeyValuePool<VoxelFaceCombineResultID, VoxelFaceCombineResult> &combinedFacesPool = faceCombineChunk.combinedFacesPool;
 	for (const VoxelFaceCombineResultID faceCombineResultID : combinedFacesPool.keys)
 	{
-		bool shouldAllocateDrawCall = !combinedFaceDrawCallEntries.contains(faceCombineResultID);
-		if (!shouldAllocateDrawCall)
-		{
-			continue;
-		}
-
 		const VoxelFaceCombineResult &faceCombineResult = combinedFacesPool.get(faceCombineResultID);
 		const VoxelInt3 minVoxel = faceCombineResult.min;
 		const VoxelInt3 maxVoxel = faceCombineResult.max;
 		const VoxelFacing3D facing = faceCombineResult.facing;
 
-		int transformIndex = renderChunk.transformHeap.alloc();
-		if (transformIndex < 0)
-		{
-			DebugLogErrorFormat("Couldn't allocate combined face transform starting at (%s) in chunk (%s).", minVoxel.toString().c_str(), chunkPos.toString().c_str());
-		}
-
-		const WorldDouble3 meshPosition = MakeVoxelMeshPosition(chunkPos, minVoxel, ceilingScale);
-		const WorldDouble3 floatingMeshPosition = meshPosition - floatingOriginPoint;
-		Matrix4d &modelMatrix = renderChunk.transformHeap.pool.values[transformIndex];
-		modelMatrix = Matrix4d::translation(floatingMeshPosition.x, floatingMeshPosition.y, floatingMeshPosition.z);
-
 		const VoxelTraitsDefID traitsDefID = voxelChunk.traitsDefIDs.get(minVoxel.x, minVoxel.y, minVoxel.z);
 		const VoxelTraitsDefinition &traitsDef = voxelChunk.traitsDefs[traitsDefID];
 		const ArenaVoxelType voxelType = traitsDef.type;
 
-		// Find model space vertex buffer matching this voxel span (also need scale type in case of chasms etc).
-		int quadVoxelWidth;
-		int quadVoxelHeight;
+		int quadVoxelWidth = 0;
+		int quadVoxelHeight = 0;
 		MeshUtils::getVoxelFaceDimensions(minVoxel, maxVoxel, facing, voxelType, &quadVoxelWidth, &quadVoxelHeight);
 
 		const VoxelShapeDefID shapeDefID = voxelChunk.shapeDefIDs.get(minVoxel.x, minVoxel.y, minVoxel.z);
 		const VoxelShapeDefinition &shapeDef = voxelChunk.shapeDefs[shapeDefID];
 		const VoxelMeshDefinition &meshDef = shapeDef.mesh;
-		const VoxelShapeScaleType scaleType = shapeDef.scaleType;
-
 		DebugAssert(shapeDef.allowsAdjacentFaceCombining);
 
-		const auto vertexBufferIter = std::find_if(this->combinedFaceVertexBuffers.begin(), this->combinedFaceVertexBuffers.end(),
-			[quadVoxelWidth, quadVoxelHeight, shapeDefID, facing](const RenderVoxelCombinedFaceVertexBuffer &curEntry)
+		const int faceIndexBufferIndex = meshDef.findIndexBufferIndexWithFacing(facing);
+		if (faceIndexBufferIndex < 0)
 		{
-			return (curEntry.voxelWidth == quadVoxelWidth) && (curEntry.voxelHeight == quadVoxelHeight) && (curEntry.shapeDefID == shapeDefID) && (curEntry.facing == facing);
-		});
+			continue;
+		}
 
-		RenderVoxelCombinedFaceVertexBuffer *combinedFaceVertexBuffer = nullptr;
-		if (vertexBufferIter != this->combinedFaceVertexBuffers.end())
+		Span<const int32_t> faceIndicesList = meshDef.indicesLists[faceIndexBufferIndex];
+		constexpr int quadVertexCount = MeshUtils::VERTICES_PER_QUAD;
+		int32_t faceVertexIndices[quadVertexCount];
+		std::fill(std::begin(faceVertexIndices), std::end(faceVertexIndices), -1);
+		MeshUtils::writeFirstFourUniqueIndices(faceIndicesList, faceVertexIndices);
+
+		bool hasValidVertexIndices = true;
+		for (int vertexIndex = 0; vertexIndex < quadVertexCount; vertexIndex++)
 		{
-			combinedFaceVertexBuffer = &(*vertexBufferIter);
+			if (faceVertexIndices[vertexIndex] < 0)
+			{
+				hasValidVertexIndices = false;
+				break;
+			}
+		}
+
+		if (!hasValidVertexIndices)
+		{
+			DebugLogErrorFormat("Couldn't map combined face vertices at (%s) in chunk (%s).", minVoxel.toString().c_str(), chunkPos.toString().c_str());
+			continue;
+		}
+
+		const Double3 quadVoxelDimsReal(
+			1.0 + static_cast<SNDouble>(maxVoxel.x - minVoxel.x),
+			1.0 + static_cast<double>(maxVoxel.y - minVoxel.y),
+			1.0 + static_cast<WEDouble>(maxVoxel.z - minVoxel.z));
+		const double offsetX = static_cast<double>(minVoxel.x);
+		const double offsetY = static_cast<double>(minVoxel.y) * ceilingScale;
+		const double offsetZ = static_cast<double>(minVoxel.z);
+
+		int uRepeat = quadVoxelWidth;
+		int vRepeat = quadVoxelHeight;
+		if (voxelType == ArenaVoxelType::Ceiling)
+		{
+			std::swap(uRepeat, vRepeat);
+		}
+
+		if ((uRepeat <= 0) || (vRepeat <= 0))
+		{
+			continue;
+		}
+
+		Double3 stretchedPositions[quadVertexCount];
+		Double3 stretchedNormals[quadVertexCount];
+		double sourceUs[quadVertexCount];
+		double sourceVs[quadVertexCount];
+		double scaledUs[quadVertexCount];
+		double scaledVs[quadVertexCount];
+		const double texCoordUScale = static_cast<double>(uRepeat);
+		const double texCoordVScale = static_cast<double>(vRepeat);
+
+		for (int vertexIndex = 0; vertexIndex < quadVertexCount; vertexIndex++)
+		{
+			const int32_t sourceVertexIndex = faceVertexIndices[vertexIndex];
+
+			const int sourcePositionComponentIndex = sourceVertexIndex * MeshUtils::POSITION_COMPONENTS_PER_VERTEX;
+			const double sourcePositionX = meshDef.rendererPositions[sourcePositionComponentIndex];
+			const double sourcePositionY = meshDef.rendererPositions[sourcePositionComponentIndex + 1];
+			const double sourcePositionZ = meshDef.rendererPositions[sourcePositionComponentIndex + 2];
+			stretchedPositions[vertexIndex] = Double3(
+				(sourcePositionX * quadVoxelDimsReal.x) + offsetX,
+				(sourcePositionY * quadVoxelDimsReal.y) + offsetY,
+				(sourcePositionZ * quadVoxelDimsReal.z) + offsetZ);
+
+			const int sourceNormalComponentIndex = sourceVertexIndex * MeshUtils::NORMAL_COMPONENTS_PER_VERTEX;
+			stretchedNormals[vertexIndex] = Double3(
+				meshDef.rendererNormals[sourceNormalComponentIndex],
+				meshDef.rendererNormals[sourceNormalComponentIndex + 1],
+				meshDef.rendererNormals[sourceNormalComponentIndex + 2]);
+
+			const int sourceTexCoordComponentIndex = sourceVertexIndex * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX;
+			const double sourceTexCoordU = meshDef.rendererTexCoords[sourceTexCoordComponentIndex];
+			const double sourceTexCoordV = meshDef.rendererTexCoords[sourceTexCoordComponentIndex + 1];
+			sourceUs[vertexIndex] = sourceTexCoordU;
+			sourceVs[vertexIndex] = sourceTexCoordV;
+			scaledUs[vertexIndex] = sourceTexCoordU * (texCoordUScale * Constants::JustBelowOne);
+			scaledVs[vertexIndex] = sourceTexCoordV * (texCoordVScale * Constants::JustBelowOne);
+		}
+
+		VoxelChasmDefID chasmDefID = -1;
+		const bool isChasm = voxelChunk.tryGetChasmDefID(minVoxel.x, minVoxel.y, minVoxel.z, &chasmDefID);
+		const VoxelChasmDefinition *chasmDef = nullptr;
+		const bool isChasmFloor = isChasm && (facing == VoxelFacing3D::NegativeY);
+
+		const RenderVoxelLoadedTexture *atlasedTexture = nullptr;
+		if (isChasm)
+		{
+			chasmDef = &voxelChunkManager.getChasmDef(chasmDefID);
+			if (!isChasmFloor)
+			{
+				const auto keyIter = std::find_if(this->chasmTextureKeys.begin(), this->chasmTextureKeys.end(),
+					[chasmDefID](const RenderVoxelLoadedChasmTextureKey &key)
+				{
+					return key.chasmDefID == chasmDefID;
+				});
+
+				DebugAssertMsg(keyIter != this->chasmTextureKeys.end(), "No chasm texture key for chasm def ID \"" + std::to_string(chasmDefID) + "\".");
+				DebugAssertIndex(this->textures, keyIter->chasmWallIndex);
+				const RenderVoxelLoadedTexture &wallTexture = this->textures[keyIter->chasmWallIndex];
+				if (wallTexture.atlasTextureID >= 0)
+				{
+					atlasedTexture = &wallTexture;
+				}
+			}
 		}
 		else
 		{
-			this->combinedFaceVertexBuffers.emplace_back(std::move(RenderVoxelCombinedFaceVertexBuffer()));
-			combinedFaceVertexBuffer = &this->combinedFaceVertexBuffers.back();
-
-			const int faceIndexBufferIndex = meshDef.findIndexBufferIndexWithFacing(facing);
-			DebugAssert(faceIndexBufferIndex >= 0);
-			Span<const int32_t> faceIndicesList = meshDef.indicesLists[faceIndexBufferIndex];
-
-			constexpr int quadVertexCount = MeshUtils::VERTICES_PER_QUAD;
-			int32_t faceVertexIndices[quadVertexCount];
-			std::fill(std::begin(faceVertexIndices), std::end(faceVertexIndices), -1);
-			MeshUtils::writeFirstFourUniqueIndices(faceIndicesList, faceVertexIndices);
-
-			const Double3 quadVoxelDimsReal(
-				1.0 + static_cast<SNDouble>(maxVoxel.x - minVoxel.x),
-				1.0 + static_cast<double>(maxVoxel.y - minVoxel.y),
-				1.0 + static_cast<WEDouble>(maxVoxel.z - minVoxel.z));
-
-			// Transform the first voxel's vertices for this combined face.
-			double quadVertexPositions[quadVertexCount * MeshUtils::POSITION_COMPONENTS_PER_VERTEX];
-			double quadVertexNormals[quadVertexCount * MeshUtils::NORMAL_COMPONENTS_PER_VERTEX];
-			double quadVertexTexCoords[quadVertexCount * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX];
-			for (int vertexIndex = 0; vertexIndex < quadVertexCount; vertexIndex++)
+			const int textureSlotIndex = meshDef.findTextureSlotIndexWithFacing(facing);
+			const VoxelTextureDefID textureDefID = voxelChunk.textureDefIDs.get(minVoxel.x, minVoxel.y, minVoxel.z);
+			const VoxelTextureDefinition &textureDef = voxelChunk.textureDefs[textureDefID];
+			const TextureAsset &textureAsset = textureDef.getTextureAsset(textureSlotIndex);
+			const auto textureIter = std::find_if(this->textures.begin(), this->textures.end(),
+				[&textureAsset](const RenderVoxelLoadedTexture &loadedTexture)
 			{
-				const int32_t sourceVertexIndex = faceVertexIndices[vertexIndex];
+				return loadedTexture.textureAsset == textureAsset;
+			});
 
-				const int sourcePositionComponentIndex = sourceVertexIndex * MeshUtils::POSITION_COMPONENTS_PER_VERTEX;
-				const int destinationPositionComponentIndex = vertexIndex * MeshUtils::POSITION_COMPONENTS_PER_VERTEX;
-				const double sourcePositionX = meshDef.rendererPositions[sourcePositionComponentIndex];
-				const double sourcePositionY = meshDef.rendererPositions[sourcePositionComponentIndex + 1];
-				const double sourcePositionZ = meshDef.rendererPositions[sourcePositionComponentIndex + 2];
-				const double sourcePositionScaledX = sourcePositionX * quadVoxelDimsReal.x;
-				const double sourcePositionScaledY = sourcePositionY * quadVoxelDimsReal.y;
-				const double sourcePositionScaledZ = sourcePositionZ * quadVoxelDimsReal.z;
-				quadVertexPositions[destinationPositionComponentIndex] = sourcePositionScaledX;
-				quadVertexPositions[destinationPositionComponentIndex + 1] = sourcePositionScaledY;
-				quadVertexPositions[destinationPositionComponentIndex + 2] = sourcePositionScaledZ;
-
-				const int sourceNormalComponentIndex = sourceVertexIndex * MeshUtils::NORMAL_COMPONENTS_PER_VERTEX;
-				const int destinationNormalComponentIndex = vertexIndex * MeshUtils::NORMAL_COMPONENTS_PER_VERTEX;
-				quadVertexNormals[destinationNormalComponentIndex] = meshDef.rendererNormals[sourceNormalComponentIndex];
-				quadVertexNormals[destinationNormalComponentIndex + 1] = meshDef.rendererNormals[sourceNormalComponentIndex + 1];
-				quadVertexNormals[destinationNormalComponentIndex + 2] = meshDef.rendererNormals[sourceNormalComponentIndex + 2];
-
-				const int sourceTexCoordComponentIndex = sourceVertexIndex * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX;
-				const int destinationTexCoordComponentIndex = vertexIndex * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX;
-				const double sourceTexCoordU = meshDef.rendererTexCoords[sourceTexCoordComponentIndex];
-				const double sourceTexCoordV = meshDef.rendererTexCoords[sourceTexCoordComponentIndex + 1];
-
-				double texCoordUScale = static_cast<double>(quadVoxelWidth);
-				double texCoordVScale = static_cast<double>(quadVoxelHeight);
-
-				// Hack for certain meshes that need extra logic on top of their .obj vertex values.
-				if (voxelType == ArenaVoxelType::Ceiling)
-				{
-					std::swap(texCoordUScale, texCoordVScale);
-				}
-
-				quadVertexTexCoords[destinationTexCoordComponentIndex] = sourceTexCoordU * (texCoordUScale * Constants::JustBelowOne); // Keep between [0, 1)
-				quadVertexTexCoords[destinationTexCoordComponentIndex + 1] = sourceTexCoordV * (texCoordVScale * Constants::JustBelowOne);
-			}
-
-			combinedFaceVertexBuffer->voxelWidth = quadVoxelWidth;
-			combinedFaceVertexBuffer->voxelHeight = quadVoxelHeight;
-			combinedFaceVertexBuffer->shapeDefID = shapeDefID;
-			combinedFaceVertexBuffer->facing = facing;
-
-			combinedFaceVertexBuffer->positionBufferID = renderer.createVertexPositionBuffer(quadVertexCount, MeshUtils::POSITION_COMPONENTS_PER_VERTEX);
-			if (combinedFaceVertexBuffer->positionBufferID < 0)
+			DebugAssertMsg(textureIter != this->textures.end(), "No loaded voxel texture for \"" + textureAsset.filename + "\".");
+			if (textureIter->atlasTextureID >= 0)
 			{
-				DebugLogErrorFormat("Couldn't allocate combined face vertex position buffer starting at (%s) in chunk (%s).", minVoxel.toString().c_str(), chunkPos.toString().c_str());
+				atlasedTexture = &(*textureIter);
 			}
-
-			combinedFaceVertexBuffer->normalBufferID = renderer.createVertexAttributeBuffer(quadVertexCount, MeshUtils::NORMAL_COMPONENTS_PER_VERTEX);
-			if (combinedFaceVertexBuffer->normalBufferID < 0)
-			{
-				DebugLogErrorFormat("Couldn't allocate combined face vertex normal buffer starting at (%s) in chunk (%s).", minVoxel.toString().c_str(), chunkPos.toString().c_str());
-			}
-
-			combinedFaceVertexBuffer->texCoordBufferID = renderer.createVertexAttributeBuffer(quadVertexCount, MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX);
-			if (combinedFaceVertexBuffer->texCoordBufferID < 0)
-			{
-				DebugLogErrorFormat("Couldn't allocate combined face vertex tex coords buffer starting at (%s) in chunk (%s).", minVoxel.toString().c_str(), chunkPos.toString().c_str());
-			}
-
-			renderer.populateVertexPositionBuffer(combinedFaceVertexBuffer->positionBufferID, quadVertexPositions);
-			renderer.populateVertexAttributeBuffer(combinedFaceVertexBuffer->normalBufferID, quadVertexNormals);
-			renderer.populateVertexAttributeBuffer(combinedFaceVertexBuffer->texCoordBufferID, quadVertexTexCoords);
 		}
 
-		VoxelChasmDefID chasmDefID;
-		bool isChasm = voxelChunk.tryGetChasmDefID(minVoxel.x, minVoxel.y, minVoxel.z, &chasmDefID);
-		const VoxelChasmDefinition *chasmDef = nullptr;
+		const int faceQuadCount = uRepeat * vRepeat;
+		bool tileInAtlas = (atlasedTexture != nullptr) && (faceQuadCount <= MAX_COMBINED_FACE_BATCH_QUADS);
+		Double3 cornerPositions[2][2];
+		Double3 cornerNormals[2][2];
+		if (tileInAtlas)
+		{
+			bool cornerFound[2][2];
+			for (int uIndex = 0; uIndex < 2; uIndex++)
+			{
+				for (int vIndex = 0; vIndex < 2; vIndex++)
+				{
+					cornerFound[uIndex][vIndex] = false;
+				}
+			}
 
-		// Use the texture/shading values of the first voxel.
+			for (int vertexIndex = 0; vertexIndex < quadVertexCount; vertexIndex++)
+			{
+				const double sourceU = sourceUs[vertexIndex];
+				const double sourceV = sourceVs[vertexIndex];
+				const bool uIsCorner = IsZeroTexCoord(sourceU) || IsOneTexCoord(sourceU);
+				const bool vIsCorner = IsZeroTexCoord(sourceV) || IsOneTexCoord(sourceV);
+				if (!uIsCorner || !vIsCorner)
+				{
+					tileInAtlas = false;
+					break;
+				}
+
+				const int uIndex = IsOneTexCoord(sourceU) ? 1 : 0;
+				const int vIndex = IsOneTexCoord(sourceV) ? 1 : 0;
+				if (cornerFound[uIndex][vIndex])
+				{
+					tileInAtlas = false;
+					break;
+				}
+
+				cornerFound[uIndex][vIndex] = true;
+				cornerPositions[uIndex][vIndex] = stretchedPositions[vertexIndex];
+				cornerNormals[uIndex][vIndex] = stretchedNormals[vertexIndex];
+			}
+
+			if (tileInAtlas)
+			{
+				for (int uIndex = 0; uIndex < 2; uIndex++)
+				{
+					for (int vIndex = 0; vIndex < 2; vIndex++)
+					{
+						if (!cornerFound[uIndex][vIndex])
+						{
+							tileInAtlas = false;
+						}
+					}
+				}
+			}
+		}
+
 		const int textureSlotIndex = meshDef.findTextureSlotIndexWithFacing(facing);
 		StaticVector<ObjectTextureID, 2> textureIDs;
 		if (isChasm)
 		{
-			chasmDef = &voxelChunkManager.getChasmDef(chasmDefID);
-
-			const bool isChasmFloor = facing == VoxelFacing3D::NegativeY;
-
 			textureIDs.emplaceBack(this->getChasmFloorTextureID(chasmDefID));
 			if (!isChasmFloor)
 			{
-				textureIDs.emplaceBack(this->getChasmWallTextureID(chasmDefID));
+				ObjectTextureID wallTextureID = this->getChasmWallTextureID(chasmDefID);
+				if (tileInAtlas)
+				{
+					wallTextureID = atlasedTexture->atlasTextureID;
+				}
+
+				textureIDs.emplaceBack(wallTextureID);
 			}
 		}
 		else
 		{
-			const VoxelTextureDefID textureDefID = voxelChunk.textureDefIDs.get(minVoxel.x, minVoxel.y, minVoxel.z);
-			const VoxelTextureDefinition &textureDef = voxelChunk.textureDefs[textureDefID];
-			const TextureAsset &textureAsset = textureDef.getTextureAsset(textureSlotIndex);
-			textureIDs.emplaceBack(this->getTextureID(textureAsset));
+			ObjectTextureID textureID = -1;
+			if (tileInAtlas)
+			{
+				textureID = atlasedTexture->atlasTextureID;
+			}
+			else
+			{
+				const VoxelTextureDefID textureDefID = voxelChunk.textureDefIDs.get(minVoxel.x, minVoxel.y, minVoxel.z);
+				const VoxelTextureDefinition &textureDef = voxelChunk.textureDefs[textureDefID];
+				const TextureAsset &textureAsset = textureDef.getTextureAsset(textureSlotIndex);
+				textureID = this->getTextureID(textureAsset);
+			}
+
+			textureIDs.emplaceBack(textureID);
 		}
 
 		const VoxelShadingDefID shadingDefID = voxelChunk.shadingDefIDs.get(minVoxel.x, minVoxel.y, minVoxel.z);
@@ -757,14 +1008,12 @@ void RenderVoxelChunkManager::updateChunkCombinedVoxelDrawCalls(RenderVoxelChunk
 		DebugAssertIndex(shadingDef.fragmentShaderTypes, textureSlotIndex);
 		DebugAssert(textureSlotIndex < shadingDef.fragmentShaderCount);
 		const FragmentShaderType fragmentShaderType = shadingDef.fragmentShaderTypes[textureSlotIndex];
-		constexpr double texCoordAnimPercent = 0.0;
 
 		DrawCallLightingInitInfo lightingInitInfo;
 		lightingInitInfo.type = RenderLightingType::PerPixel;
 		lightingInitInfo.meshLightPercent = 0.0;
 
 		RenderMaterialInstanceID materialInstID = -1;
-
 		int fadeAnimInstIndex;
 		if (voxelChunk.tryGetFadeAnimInstIndex(minVoxel.x, minVoxel.y, minVoxel.z, &fadeAnimInstIndex))
 		{
@@ -797,7 +1046,6 @@ void RenderVoxelChunkManager::updateChunkCombinedVoxelDrawCalls(RenderVoxelChunk
 			{
 				lightingInitInfo.type = RenderLightingType::PerMesh;
 				lightingInitInfo.meshLightPercent = 1.0;
-
 				materialInstID = this->lavaChasmMaterialInstID;
 			}
 		}
@@ -825,34 +1073,114 @@ void RenderVoxelChunkManager::updateChunkCombinedVoxelDrawCalls(RenderVoxelChunk
 			this->materials.emplace_back(std::move(material));
 		}
 
-		const bool requiresMeshLightPercent = lightingInitInfo.type == RenderLightingType::PerMesh;
-		constexpr bool requiresTexCoordAnimPercent = false; // Combined voxels cannot be raising/sliding doors.
-
-		if (requiresMeshLightPercent)
+		if ((lightingInitInfo.type == RenderLightingType::PerMesh) && (materialInstID >= 0))
 		{
-			if (materialInstID >= 0)
-			{
-				renderer.setMaterialInstanceMeshLightPercent(materialInstID, lightingInitInfo.meshLightPercent);
-			}
+			renderer.setMaterialInstanceMeshLightPercent(materialInstID, lightingInitInfo.meshLightPercent);
 		}
 
-		RenderVoxelCombinedFaceDrawCallEntry combinedFaceDrawCallEntry;
-		combinedFaceDrawCallEntry.min = minVoxel;
-		combinedFaceDrawCallEntry.max = maxVoxel;
-		combinedFaceDrawCallEntry.transformIndex = transformIndex;
+		if (tileInAtlas)
+		{
+			for (int cellV = 0; cellV < vRepeat; cellV++)
+			{
+				for (int cellU = 0; cellU < uRepeat; cellU++)
+				{
+					Double3 cellPositions[quadVertexCount];
+					Double3 cellNormals[quadVertexCount];
+					double cellTexCoords[quadVertexCount * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX];
+					for (int vertexIndex = 0; vertexIndex < quadVertexCount; vertexIndex++)
+					{
+						const double snappedU = IsOneTexCoord(sourceUs[vertexIndex]) ? 1.0 : 0.0;
+						const double snappedV = IsOneTexCoord(sourceVs[vertexIndex]) ? 1.0 : 0.0;
+						const double uParam = (static_cast<double>(cellU) + snappedU) / static_cast<double>(uRepeat);
+						const double vParam = (static_cast<double>(cellV) + snappedV) / static_cast<double>(vRepeat);
+						cellPositions[vertexIndex] = BilerpDouble3(cornerPositions[0][0], cornerPositions[1][0], cornerPositions[1][1], cornerPositions[0][1], uParam, vParam);
+						cellNormals[vertexIndex] = BilerpDouble3(cornerNormals[0][0], cornerNormals[1][0], cornerNormals[1][1], cornerNormals[0][1], uParam, vParam);
 
-		RenderDrawCall &drawCall = combinedFaceDrawCallEntry.drawCall;
-		drawCall.transformBufferID = transformBufferID;
-		drawCall.transformIndex = transformIndex;
-		drawCall.positionBufferID = combinedFaceVertexBuffer->positionBufferID;
-		drawCall.normalBufferID = combinedFaceVertexBuffer->normalBufferID;
-		drawCall.texCoordBufferID = combinedFaceVertexBuffer->texCoordBufferID;
-		drawCall.indexBufferID = this->defaultQuadIndexBufferID;
-		drawCall.materialID = materialID;
-		drawCall.materialInstID = materialInstID;
+						double atlasU = 0.0;
+						double atlasV = 0.0;
+						WriteAtlasTexCoord(snappedU, snappedV, atlasedTexture->atlasEntry, &atlasU, &atlasV);
+						const int texCoordIndex = vertexIndex * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX;
+						cellTexCoords[texCoordIndex] = atlasU;
+						cellTexCoords[texCoordIndex + 1] = atlasV;
+					}
+
+					AppendQuadToMaterialBatch(batchWrites, materialID, materialInstID, cellPositions, cellNormals, cellTexCoords, minVoxel, maxVoxel);
+				}
+			}
+		}
+		else
+		{
+			double wrappedTexCoords[quadVertexCount * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX];
+			for (int vertexIndex = 0; vertexIndex < quadVertexCount; vertexIndex++)
+			{
+				const int texCoordIndex = vertexIndex * MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX;
+				wrappedTexCoords[texCoordIndex] = scaledUs[vertexIndex];
+				wrappedTexCoords[texCoordIndex + 1] = scaledVs[vertexIndex];
+			}
+
+			AppendQuadToMaterialBatch(batchWrites, materialID, materialInstID, stretchedPositions, stretchedNormals, wrappedTexCoords, minVoxel, maxVoxel);
+		}
+	}
+
+	renderChunk.combinedFaceCeilingScale = ceilingScale;
+	if (batchWrites.empty())
+	{
+		return;
+	}
+
+	if (renderChunk.combinedFaceTransformIndex < 0)
+	{
+		renderChunk.combinedFaceTransformIndex = renderChunk.transformHeap.alloc();
+		if (renderChunk.combinedFaceTransformIndex < 0)
+		{
+			DebugLogErrorFormat("Couldn't allocate combined face transform for chunk (%s).", chunkPos.toString().c_str());
+			return;
+		}
+	}
+
+	WriteChunkCombinedFaceTransform(renderChunk, chunkPos, floatingOriginPoint, ceilingScale);
+
+	for (const CombinedFaceBatchWrite &batchWrite : batchWrites)
+	{
+		if (batchWrite.quadCount <= 0)
+		{
+			continue;
+		}
+
+		const int vertexCount = batchWrite.quadCount * MeshUtils::VERTICES_PER_QUAD;
+		const int indexCount = static_cast<int>(batchWrite.indices.size());
+
+		RenderVoxelCombinedFaceBatch batch;
+		batch.min = batchWrite.minVoxel;
+		batch.max = batchWrite.maxVoxel;
+		batch.positionBufferID = renderer.createVertexPositionBuffer(vertexCount, MeshUtils::POSITION_COMPONENTS_PER_VERTEX);
+		batch.normalBufferID = renderer.createVertexAttributeBuffer(vertexCount, MeshUtils::NORMAL_COMPONENTS_PER_VERTEX);
+		batch.texCoordBufferID = renderer.createVertexAttributeBuffer(vertexCount, MeshUtils::TEX_COORD_COMPONENTS_PER_VERTEX);
+		batch.indexBufferID = renderer.createIndexBuffer(indexCount);
+		if ((batch.positionBufferID < 0) || (batch.normalBufferID < 0) || (batch.texCoordBufferID < 0) || (batch.indexBufferID < 0))
+		{
+			DebugLogErrorFormat("Couldn't allocate combined face batch buffers in chunk (%s).", chunkPos.toString().c_str());
+			batch.freeBuffers(renderer);
+			continue;
+		}
+
+		renderer.populateVertexPositionBuffer(batch.positionBufferID, batchWrite.positions);
+		renderer.populateVertexAttributeBuffer(batch.normalBufferID, batchWrite.normals);
+		renderer.populateVertexAttributeBuffer(batch.texCoordBufferID, batchWrite.texCoords);
+		renderer.populateIndexBuffer(batch.indexBufferID, batchWrite.indices);
+
+		RenderDrawCall &drawCall = batch.drawCall;
+		drawCall.transformBufferID = renderChunk.transformHeap.uniformBufferID;
+		drawCall.transformIndex = renderChunk.combinedFaceTransformIndex;
+		drawCall.positionBufferID = batch.positionBufferID;
+		drawCall.normalBufferID = batch.normalBufferID;
+		drawCall.texCoordBufferID = batch.texCoordBufferID;
+		drawCall.indexBufferID = batch.indexBufferID;
+		drawCall.materialID = batchWrite.materialID;
+		drawCall.materialInstID = batchWrite.materialInstID;
 		drawCall.multipassType = RenderMultipassType::None;
 
-		combinedFaceDrawCallEntries.emplace(faceCombineResultID, std::move(combinedFaceDrawCallEntry));
+		renderChunk.combinedFaceBatches.emplace_back(std::move(batch));
 	}
 }
 
@@ -1270,27 +1598,6 @@ void RenderVoxelChunkManager::updateChunkDoorVoxelDrawCalls(RenderVoxelChunk &re
 	}
 }
 
-void RenderVoxelChunkManager::clearChunkCombinedVoxelDrawCalls(RenderVoxelChunk &renderChunk, Span<const VoxelFaceCombineResultID> dirtyFaceCombineResultIDs)
-{
-	std::unordered_map<VoxelFaceCombineResultID, RenderVoxelCombinedFaceDrawCallEntry> &drawCallEntriesPool = renderChunk.combinedFaceDrawCallEntries;
-
-	for (const VoxelFaceCombineResultID faceCombineResultID : dirtyFaceCombineResultIDs)
-	{
-		DebugAssert(faceCombineResultID >= 0);
-
-		const auto iter = drawCallEntriesPool.find(faceCombineResultID);
-		if (iter == drawCallEntriesPool.end())
-		{
-			continue;
-		}
-
-		RenderVoxelCombinedFaceDrawCallEntry &drawCallEntry = iter->second;
-		renderChunk.transformHeap.free(drawCallEntry.transformIndex);
-
-		drawCallEntriesPool.erase(iter);
-	}
-}
-
 void RenderVoxelChunkManager::clearChunkNonCombinedVoxelDrawCalls(RenderVoxelChunk &renderChunk, Span<const VoxelInt3> dirtyVoxelPositions, Renderer &renderer)
 {
 	for (const VoxelInt3 voxel : dirtyVoxelPositions)
@@ -1334,34 +1641,32 @@ void RenderVoxelChunkManager::rebuildDrawCallsList(const VoxelFrustumCullingChun
 		}
 
 		// Add draw calls that are at least partially in the camera frustum.
-		for (const std::pair<VoxelFaceCombineResultID, RenderVoxelCombinedFaceDrawCallEntry> &pair : renderChunk.combinedFaceDrawCallEntries)
+		for (const RenderVoxelCombinedFaceBatch &batch : renderChunk.combinedFaceBatches)
 		{
-			const RenderVoxelCombinedFaceDrawCallEntry &combinedFaceDrawCallEntry = pair.second;
-
-			bool isCombinedFaceVisible = false;
-			for (WEInt z = combinedFaceDrawCallEntry.min.z; z <= combinedFaceDrawCallEntry.max.z; z++)
+			bool isBatchVisible = false;
+			for (WEInt z = batch.min.z; z <= batch.max.z; z++)
 			{
-				for (SNInt x = combinedFaceDrawCallEntry.min.x; x <= combinedFaceDrawCallEntry.max.x; x++)
+				for (SNInt x = batch.min.x; x <= batch.max.x; x++)
 				{
 					const int visibilityLeafNodeIndex = x + (z * Chunk::WIDTH);
 					DebugAssertIndex(voxelFrustumCullingChunk.leafNodeFrustumTests, visibilityLeafNodeIndex);
 					const bool isVoxelColumnVisible = voxelFrustumCullingChunk.leafNodeFrustumTests[visibilityLeafNodeIndex];
 					if (isVoxelColumnVisible)
 					{
-						isCombinedFaceVisible = true;
+						isBatchVisible = true;
 						break;
 					}
 				}
 
-				if (isCombinedFaceVisible)
+				if (isBatchVisible)
 				{
 					break;
 				}
 			}
 
-			if (isCombinedFaceVisible)
+			if (isBatchVisible)
 			{
-				this->drawCallsCache.emplace_back(combinedFaceDrawCallEntry.drawCall);
+				this->drawCallsCache.emplace_back(batch.drawCall);
 			}
 		}
 
@@ -1436,6 +1741,9 @@ void RenderVoxelChunkManager::update(Span<const ChunkInt2> activeChunkPositions,
 	const VoxelChunkManager &voxelChunkManager, const VoxelFaceCombineChunkManager &voxelFaceCombineChunkManager,
 	const VoxelFrustumCullingChunkManager &voxelFrustumCullingChunkManager, TextureManager &textureManager, Renderer &renderer)
 {
+	// Chasm animation is a screen-space uniform, not part of combined-face geometry.
+	static_cast<void>(chasmAnimPercent);
+
 	for (const ChunkInt2 chunkPos : newChunkPositions)
 	{
 		RenderVoxelChunk &renderChunk = this->getChunkAtPosition(chunkPos);
@@ -1469,15 +1777,8 @@ void RenderVoxelChunkManager::update(Span<const ChunkInt2> activeChunkPositions,
 
 		if (isFloatingOriginChanged)
 		{
-			// Need to refresh all voxel transforms when floating origin changes.
-			for (const auto &pair : renderChunk.combinedFaceDrawCallEntries)
-			{
-				const RenderVoxelCombinedFaceDrawCallEntry &entry = pair.second;
-				const WorldDouble3 meshPosition = MakeVoxelMeshPosition(chunkPos, entry.min, ceilingScale);
-				const WorldDouble3 floatingMeshPosition = meshPosition - floatingOriginPoint;
-				Matrix4d &modelMatrix = transformHeap.pool.values[entry.transformIndex];
-				modelMatrix = Matrix4d::translation(floatingMeshPosition.x, floatingMeshPosition.y, floatingMeshPosition.z);
-			}
+			// Combined faces are stored in chunk space, so one chunk-origin matrix covers the batch.
+			WriteChunkCombinedFaceTransform(renderChunk, chunkPos, floatingOriginPoint, ceilingScale);
 
 			for (const RenderVoxelNonCombinedDrawCallEntry &entry : renderChunk.nonCombinedDrawCallEntries)
 			{
@@ -1554,7 +1855,10 @@ void RenderVoxelChunkManager::update(Span<const ChunkInt2> activeChunkPositions,
 
 		// @todo all these dirty lists should be one list of DirtyVoxelFlags instead
 
-		this->clearChunkCombinedVoxelDrawCalls(renderChunk, dirtyFaceCombineResultIDs);
+		if ((dirtyFaceCombineResultIDs.getCount() > 0) || (renderChunk.combinedFaceCeilingScale != ceilingScale))
+		{
+			renderChunk.combinedFaceBatchesDirty = true;
+		}
 
 		this->clearChunkNonCombinedVoxelDrawCalls(renderChunk, dirtyShapeDefVoxels, renderer);
 		this->clearChunkNonCombinedVoxelDrawCalls(renderChunk, dirtyFaceActivationVoxels, renderer);
@@ -1562,11 +1866,11 @@ void RenderVoxelChunkManager::update(Span<const ChunkInt2> activeChunkPositions,
 		this->clearChunkNonCombinedVoxelDrawCalls(renderChunk, dirtyDoorVisInstVoxels, renderer);
 		this->clearChunkNonCombinedVoxelDrawCalls(renderChunk, dirtyFadeAnimInstVoxels, renderer);
 
-		this->updateChunkCombinedVoxelDrawCalls(renderChunk, dirtyShapeDefVoxels, floatingOriginPoint, voxelChunk, faceCombineChunk, voxelChunkManager, ceilingScale, chasmAnimPercent, renderer);
-		this->updateChunkCombinedVoxelDrawCalls(renderChunk, dirtyFaceActivationVoxels, floatingOriginPoint, voxelChunk, faceCombineChunk, voxelChunkManager, ceilingScale, chasmAnimPercent, renderer);
-		this->updateChunkCombinedVoxelDrawCalls(renderChunk, dirtyDoorAnimInstVoxels, floatingOriginPoint, voxelChunk, faceCombineChunk, voxelChunkManager, ceilingScale, chasmAnimPercent, renderer);
-		this->updateChunkCombinedVoxelDrawCalls(renderChunk, dirtyDoorVisInstVoxels, floatingOriginPoint, voxelChunk, faceCombineChunk, voxelChunkManager, ceilingScale, chasmAnimPercent, renderer);
-		this->updateChunkCombinedVoxelDrawCalls(renderChunk, dirtyFadeAnimInstVoxels, floatingOriginPoint, voxelChunk, faceCombineChunk, voxelChunkManager, ceilingScale, chasmAnimPercent, renderer);
+		if (renderChunk.combinedFaceBatchesDirty)
+		{
+			this->rebuildChunkCombinedFaceBatches(renderChunk, floatingOriginPoint, voxelChunk, faceCombineChunk, voxelChunkManager, ceilingScale, renderer);
+			renderChunk.combinedFaceBatchesDirty = false;
+		}
 
 		this->updateChunkDiagonalVoxelDrawCalls(renderChunk, dirtyShapeDefVoxels, floatingOriginPoint, voxelChunk, voxelChunkManager, ceilingScale, renderer);
 		this->updateChunkDiagonalVoxelDrawCalls(renderChunk, dirtyFaceActivationVoxels, floatingOriginPoint, voxelChunk, voxelChunkManager, ceilingScale, renderer);
@@ -1591,6 +1895,7 @@ void RenderVoxelChunkManager::endFrame()
 void RenderVoxelChunkManager::unloadScene(Renderer &renderer)
 {
 	this->textures.clear();
+	this->clearTextureAtlases();
 	this->chasmFloorTextures.clear();
 	this->chasmTextureKeys.clear();
 
@@ -1601,26 +1906,6 @@ void RenderVoxelChunkManager::unloadScene(Renderer &renderer)
 		chunkPtr->freeBuffers(renderer);
 		this->recycleChunk(i);
 	}
-
-	for (RenderVoxelCombinedFaceVertexBuffer &buffer : this->combinedFaceVertexBuffers)
-	{
-		if (buffer.positionBufferID >= 0)
-		{
-			renderer.freeVertexPositionBuffer(buffer.positionBufferID);
-		}
-
-		if (buffer.normalBufferID >= 0)
-		{
-			renderer.freeVertexAttributeBuffer(buffer.normalBufferID);
-		}
-
-		if (buffer.texCoordBufferID >= 0)
-		{
-			renderer.freeVertexAttributeBuffer(buffer.texCoordBufferID);
-		}
-	}
-
-	this->combinedFaceVertexBuffers.clear();
 
 	for (RenderMaterial &material : this->materials)
 	{

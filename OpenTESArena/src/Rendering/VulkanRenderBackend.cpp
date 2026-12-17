@@ -91,8 +91,8 @@ namespace
 	constexpr int MaxTransformUniformBufferDynamicDescriptors = 32768; // @todo this could be reduced by doing one heap per UniformBufferID which supports 4096 entity transforms etc
 	constexpr int MaxTransformPoolDescriptorSets = MaxTransformUniformBufferDynamicDescriptors;
 
-	constexpr int MaxMaterialImageDescriptors = 1 << 20; // Lots of unique materials for entities/citizens. @todo texture atlasing
-	constexpr int MaxMaterialUniformBufferDescriptors = 1 << 20; // Need per-pixel/per-mesh lighting mode descriptor per material :/ @todo texture atlasing
+	constexpr int MaxMaterialImageDescriptors = 1 << 20; // Entities and citizens still create unique materials. Voxel textures share an atlas.
+	constexpr int MaxMaterialUniformBufferDescriptors = 1 << 20; // Need per-pixel/per-mesh lighting mode descriptor per material.
 	constexpr int MaxMaterialPoolDescriptorSets = MaxMaterialImageDescriptors + MaxMaterialUniformBufferDescriptors;
 
 	// Scene descriptor set layout indices.
@@ -5753,6 +5753,7 @@ void VulkanRenderBackend::submitFrame(const RenderDrawCommandList &renderCommand
 		IndexBufferID currentIndexBufferID = -1;
 		int currentIndexBufferIndexCount = 0;
 		ObjectTextureID currentTextureID = -1;
+		RenderMaterialID currentMaterialID = -1;
 		for (int i = 0; i < renderCommandList.entryCount; i++)
 		{
 			for (const RenderDrawCall &drawCall : renderCommandList.entries[i])
@@ -5842,6 +5843,7 @@ void VulkanRenderBackend::submitFrame(const RenderDrawCommandList &renderCommand
 					this->commandBuffer.bindPipeline(graphicsPipelineBindPoint, pipeline);
 					this->commandBuffer.bindDescriptorSets(graphicsPipelineBindPoint, pipelineLayout, GlobalDescriptorSetLayoutIndex, this->globalDescriptorSets[inputFramebufferIndex], vk::ArrayProxy<const uint32_t>());
 					this->commandBuffer.bindDescriptorSets(graphicsPipelineBindPoint, pipelineLayout, LightDescriptorSetLayoutIndex, this->lightDescriptorSet, vk::ArrayProxy<const uint32_t>());
+					currentMaterialID = -1;
 
 					currentMultipassType = multipassType;
 				}
@@ -5884,7 +5886,11 @@ void VulkanRenderBackend::submitFrame(const RenderDrawCommandList &renderCommand
 				const VulkanBufferUniformInfo &transformBufferInfo = transformBuffer.uniform;
 				uint32_t transformBufferDynamicOffset = drawCall.transformIndex * transformBufferInfo.bytesPerStride;
 				this->commandBuffer.bindDescriptorSets(graphicsPipelineBindPoint, pipelineLayout, TransformDescriptorSetLayoutIndex, transformBufferInfo.descriptorSet, transformBufferDynamicOffset);
-				this->commandBuffer.bindDescriptorSets(graphicsPipelineBindPoint, pipelineLayout, MaterialDescriptorSetLayoutIndex, material.descriptorSet, vk::ArrayProxy<const uint32_t>());
+				if (drawCall.materialID != currentMaterialID)
+				{
+					currentMaterialID = drawCall.materialID;
+					this->commandBuffer.bindDescriptorSets(graphicsPipelineBindPoint, pipelineLayout, MaterialDescriptorSetLayoutIndex, material.descriptorSet, vk::ArrayProxy<const uint32_t>());
+				}
 
 				float meshLightPercent = 0.0f;
 				float texCoordAnimPercent = 0.0f;
