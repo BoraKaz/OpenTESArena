@@ -3,7 +3,7 @@
 #include <functional>
 #include <type_traits>
 
-#include "SDL_render.h"
+#include <SDL3/SDL_render.h>
 
 #include "ArenaRenderUtils.h"
 #include "RenderBackend.h"
@@ -21,6 +21,30 @@
 namespace
 {
 	using TexelsInitFunc = std::function<void(Span2D<uint32_t>)>;
+
+	bool TryGetTextureDimensions(SDL_Texture *texture, int *outWidth, int *outHeight)
+	{
+		float width = 0.0f;
+		float height = 0.0f;
+		if (!SDL_GetTextureSize(texture, &width, &height))
+		{
+			return false;
+		}
+
+		*outWidth = static_cast<int>(width);
+		*outHeight = static_cast<int>(height);
+		return true;
+	}
+
+	SDL_FRect MakeFRect(const Rect &rect)
+	{
+		SDL_FRect frect;
+		frect.x = static_cast<float>(rect.x);
+		frect.y = static_cast<float>(rect.y);
+		frect.w = static_cast<float>(rect.width);
+		frect.h = static_cast<float>(rect.height);
+		return frect;
+	}
 
 	UiTextureID CreateUiTexture(int width, int height, const TexelsInitFunc &initFunc, SdlUiTexturePool &pool, SDL_Renderer *renderer)
 	{
@@ -40,16 +64,21 @@ namespace
 			return -1;
 		}
 
-		if (SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND) != 0)
+		if (!SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND))
 		{
 			DebugLogErrorFormat("Couldn't set SDL_Texture blend mode with dims %dx%d (%s).", width, height, SDL_GetError());
 			pool.free(textureID);
 			return -1;
 		}
 
+		if (!SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST))
+		{
+			DebugLogWarningFormat("Couldn't set SDL_Texture scale mode with dims %dx%d (%s).", width, height, SDL_GetError());
+		}
+
 		uint32_t *dstTexels;
 		int pitch;
-		if (SDL_LockTexture(texture, nullptr, reinterpret_cast<void**>(&dstTexels), &pitch) != 0)
+		if (!SDL_LockTexture(texture, nullptr, reinterpret_cast<void**>(&dstTexels), &pitch))
 		{
 			DebugLogErrorFormat("Couldn't lock SDL_Texture for writing with dims %dx%d (%s).", width, height, SDL_GetError());
 			pool.free(textureID);
@@ -102,8 +131,7 @@ RendererProfilerData2D SdlUiRenderer::getProfilerData() const
 		constexpr int bytesPerTexel = 4;
 
 		int width, height;
-		const int result = SDL_QueryTexture(texture, nullptr, nullptr, &width, &height);
-		if (result != 0)
+		if (!TryGetTextureDimensions(texture, &width, &height))
 		{
 			continue;
 		}
@@ -147,8 +175,7 @@ std::optional<Int2> SdlUiRenderer::tryGetTextureDims(UiTextureID textureID) cons
 	}
 
 	int width, height;
-	const int result = SDL_QueryTexture(*texture, nullptr, nullptr, &width, &height);
-	if (result != 0)
+	if (!TryGetTextureDimensions(*texture, &width, &height))
 	{
 		DebugLogWarningFormat("Couldn't query SDL_Texture %d dimensions (%s).", textureID, SDL_GetError());
 		return std::nullopt;
@@ -167,7 +194,7 @@ LockedTexture SdlUiRenderer::lockTexture(UiTextureID textureID)
 	}
 
 	int width, height;
-	if (SDL_QueryTexture(*texture, nullptr, nullptr, &width, &height) != 0)
+	if (!TryGetTextureDimensions(*texture, &width, &height))
 	{
 		DebugLogErrorFormat("Couldn't query SDL_Texture dimensions for ID %d (%s).", textureID, SDL_GetError());
 		return LockedTexture();
@@ -175,7 +202,7 @@ LockedTexture SdlUiRenderer::lockTexture(UiTextureID textureID)
 
 	uint32_t *dstTexels;
 	int pitch;
-	if (SDL_LockTexture(*texture, nullptr, reinterpret_cast<void**>(&dstTexels), &pitch) != 0)
+	if (!SDL_LockTexture(*texture, nullptr, reinterpret_cast<void**>(&dstTexels), &pitch))
 	{
 		DebugLogErrorFormat("Couldn't lock SDL_Texture for updating (ID %d, dims %dx%d, %s).", textureID, width, height, SDL_GetError());
 		return LockedTexture();
@@ -206,22 +233,16 @@ void SdlUiRenderer::draw(Span<const RenderElement2D> elements)
 		if (!clipRect.isEmpty())
 		{
 			const SDL_Rect sdlClipRect = clipRect.getSdlRect();
-			SDL_RenderSetClipRect(this->renderer, &sdlClipRect);
+			SDL_SetRenderClipRect(this->renderer, &sdlClipRect);
 		}
 
 		SDL_Texture *texture = this->texturePool.get(element.id);
-
-		SDL_Rect rect;
-		rect.x = element.rect.x;
-		rect.y = element.rect.y;
-		rect.w = element.rect.width;
-		rect.h = element.rect.height;
-
-		SDL_RenderCopy(this->renderer, texture, nullptr, &rect);
+		const SDL_FRect rect = MakeFRect(element.rect);
+		SDL_RenderTexture(this->renderer, texture, nullptr, &rect);
 
 		if (!clipRect.isEmpty())
 		{
-			SDL_RenderSetClipRect(this->renderer, nullptr);
+			SDL_SetRenderClipRect(this->renderer, nullptr);
 		}
 	}
 }

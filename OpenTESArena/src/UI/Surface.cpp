@@ -1,4 +1,4 @@
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 #include "Surface.h"
 #include "../Math/Rect.h"
@@ -21,7 +21,7 @@ Surface::~Surface()
 {
 	if (this->surface != nullptr)
 	{
-		SDL_FreeSurface(this->surface);
+		SDL_DestroySurface(this->surface);
 	}
 }
 
@@ -37,7 +37,7 @@ Surface &Surface::operator=(Surface &&surface)
 	{
 		if (this->surface != nullptr)
 		{
-			SDL_FreeSurface(this->surface);
+			SDL_DestroySurface(this->surface);
 		}
 
 		this->surface = surface.surface;
@@ -62,8 +62,8 @@ Surface Surface::loadBMP(const char *filename, uint32_t format)
 	}
 
 	// Convert to the given pixel format.
-	SDL_Surface *optimizedSurface = SDL_ConvertSurfaceFormat(surface, format, 0);
-	SDL_FreeSurface(surface);
+	SDL_Surface *optimizedSurface = SDL_ConvertSurface(surface, static_cast<SDL_PixelFormat>(format));
+	SDL_DestroySurface(surface);
 
 	Surface newSurface;
 	newSurface.init(optimizedSurface);
@@ -72,38 +72,20 @@ Surface Surface::loadBMP(const char *filename, uint32_t format)
 
 Surface Surface::createWithFormat(int width, int height, int depth, uint32_t format)
 {
-#if SDL_VERSION_ATLEAST(2, 0, 5)
+	static_cast<void>(depth);
+
 	Surface surface;
-	surface.init(SDL_CreateRGBSurfaceWithFormat(0, width, height, depth, format));
+	surface.init(SDL_CreateSurface(width, height, static_cast<SDL_PixelFormat>(format)));
 	return surface;
-#else
-	SDL_Surface *unoptSurface = SDL_CreateRGBSurface(0, width, height, depth, 0, 0, 0, 0);
-	SDL_Surface *optSurface = SDL_ConvertSurfaceFormat(unoptSurface, format, 0);
-	SDL_FreeSurface(unoptSurface);
-
-	// Surfaces with alpha are set up for blending by default.
-	if (optSurface->format->Amask != 0)
-	{
-		SDL_SetSurfaceBlendMode(optSurface, SDL_BLENDMODE_BLEND);
-	}
-
-	Surface newSurface;
-	newSurface.init(optSurface);
-	return newSurface;
-#endif
 }
 
 Surface Surface::createWithFormatFrom(void *pixels, int width, int height, int depth, int pitch, uint32_t format)
 {
-#if SDL_VERSION_ATLEAST(2, 0, 5)
+	static_cast<void>(depth);
+
 	Surface surface;
-	surface.init(SDL_CreateRGBSurfaceWithFormatFrom(pixels, width, height, depth, pitch, format));
+	surface.init(SDL_CreateSurfaceFrom(width, height, static_cast<SDL_PixelFormat>(format), pixels, pitch));
 	return surface;
-#else
-	Surface surface = Surface::createWithFormat(width, height, depth, format);
-	SDL_memcpy(surface.get()->pixels, pixels, height * pitch);
-	return surface;
-#endif
 }
 
 int Surface::getWidth() const
@@ -133,17 +115,19 @@ SDL_Surface *Surface::get() const
 
 uint32_t Surface::mapRGB(uint8_t r, uint8_t g, uint8_t b) const
 {
-	return SDL_MapRGB(this->surface->format, r, g, b);
+	const SDL_PixelFormatDetails *details = SDL_GetPixelFormatDetails(this->surface->format);
+	return SDL_MapRGB(details, nullptr, r, g, b);
 }
 
 uint32_t Surface::mapRGBA(uint8_t r, uint8_t g, uint8_t b, uint8_t a) const
 {
-	return SDL_MapRGBA(this->surface->format, r, g, b, a);
+	const SDL_PixelFormatDetails *details = SDL_GetPixelFormatDetails(this->surface->format);
+	return SDL_MapRGBA(details, nullptr, r, g, b, a);
 }
 
 void Surface::fill(uint32_t color)
 {
-	SDL_FillRect(this->surface, nullptr, color);
+	SDL_FillSurfaceRect(this->surface, nullptr, color);
 }
 
 void Surface::fill(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
@@ -159,7 +143,7 @@ void Surface::fill(uint8_t r, uint8_t g, uint8_t b)
 void Surface::fillRect(const Rect &rect, uint32_t color)
 {
 	const SDL_Rect rectSdl = rect.getSdlRect();
-	SDL_FillRect(this->surface, &rectSdl, color);
+	SDL_FillSurfaceRect(this->surface, &rectSdl, color);
 }
 
 void Surface::fillRect(const Rect &rect, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
@@ -174,36 +158,8 @@ void Surface::fillRect(const Rect &rect, uint8_t r, uint8_t g, uint8_t b)
 
 void Surface::blit(Surface &dst, const Rect &dstRect) const
 {
-#if SDL_COMPILEDVERSION == SDL_VERSIONNUM(2, 0, 9)
-	// Workaround for an issue found with text and parchment rendering on Raspberry Pi 4. I doubt it's an actual
-	// SDL bug but this workaround fixes it for some reason (may be ARM64-related?).
-	const SDL_Surface *src = this->surface;
-	const uint32_t srcTransparent = SDL_MapRGBA(src->format, 0, 0, 0, 0);
-	const uint32_t *srcPixels = static_cast<const uint32_t*>(src->pixels);
-	uint32_t *dstPixels = static_cast<uint32_t*>(dst.getPixels());
-	const int dstX = dstRect.getLeft();
-	const int dstY = dstRect.getTop();
-
-	DebugAssert((dstX + src->w) <= dst.getWidth());
-	DebugAssert((dstY + src->h) <= dst.getHeight());
-
-	for (int y = 0; y < src->h; y++)
-	{
-		for (int x = 0; x < src->w; x++)
-		{
-			const int srcIndex = x + (y * src->w);
-			const uint32_t srcPixel = srcPixels[srcIndex];
-			if (srcPixel != srcTransparent)
-			{
-				const int dstIndex = (dstX + x) + ((dstY + y) * dst.getWidth());
-				dstPixels[dstIndex] = srcPixel;
-			}
-		}
-	}
-#else
 	SDL_Rect dstRectSdl = dstRect.getSdlRect();
 	SDL_BlitSurface(this->surface, nullptr, dst.surface, &dstRectSdl);
-#endif
 }
 
 void Surface::blit(Surface &dst, int dstX, int dstY) const
@@ -229,7 +185,7 @@ void Surface::clear()
 {
 	if (this->surface != nullptr)
 	{
-		SDL_FreeSurface(this->surface);
+		SDL_DestroySurface(this->surface);
 		this->surface = nullptr;
 	}
 }

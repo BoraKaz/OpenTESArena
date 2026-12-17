@@ -10,7 +10,8 @@
 
 #include "al.h"
 #include "alc.h"
-#include "SDL_audio.h"
+#include <SDL3/SDL_audio.h>
+#include <SDL3/SDL_iostream.h>
 
 #include "alext.h" // Using local copy (+ "efx.h") to guarantee existence on system.
 #include "AudioManager.h"
@@ -675,12 +676,11 @@ void AudioManager::init(double musicVolume, double soundVolume, int maxChannels,
 				continue;
 			}
 
-			SDL_RWops *wavRWops = SDL_RWFromConstMem(wavFileBytes.begin(), wavFileBytes.getCount());
-			constexpr SDL_bool shouldFreeRWops = SDL_TRUE;
+			SDL_IOStream *wavStream = SDL_IOFromConstMem(wavFileBytes.begin(), static_cast<size_t>(wavFileBytes.getCount()));
 			SDL_AudioSpec wavAudioSpec;
 			uint8_t *wavSamples = nullptr;
 			uint32_t wavLength = 0;
-			if (SDL_LoadWAV_RW(wavRWops, shouldFreeRWops, &wavAudioSpec, &wavSamples, &wavLength) == nullptr)
+			if (!SDL_LoadWAV_IO(wavStream, true, &wavAudioSpec, &wavSamples, &wavLength))
 			{
 				DebugLogErrorFormat("Couldn't load .WAV file \"%s\" (%s).", soundFilename.c_str(), SDL_GetError());
 				continue;
@@ -702,7 +702,7 @@ void AudioManager::init(double musicVolume, double soundVolume, int maxChannels,
 			}
 
 			createSoundBuffer(Span<uint8_t>(wavSamples, wavLength), wavAudioSpec.freq, wavFormat);
-			SDL_FreeWAV(wavSamples);
+			SDL_free(wavSamples);
 		}
 	}
 }

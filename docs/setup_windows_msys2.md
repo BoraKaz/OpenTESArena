@@ -46,9 +46,9 @@ It will use Windows' by default.
 
         $ pacman -S mingw-w64-x86_64-openal --noconfirm
 
-2. Install SDL2.
+2. Install SDL3.
 
-        $ pacman -S mingw-w64-x86_64-SDL2 --noconfirm
+        $ pacman -S mingw-w64-x86_64-SDL3 --noconfirm
 
 3. Install WildMIDI manually.
 
@@ -106,4 +106,4 @@ When the process completes, you'll find the executable inside the `build` direct
    * libstdc++-6.dll
    * libWildMidi.dll
    * libwinpthread-1.dll
-   * SDL2.dll
+   * SDL3.dll

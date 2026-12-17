@@ -3,8 +3,8 @@
 #include <optional>
 #include <string>
 
-#include "SDL_keyboard.h"
-#include "SDL_keycode.h"
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_keycode.h>
 
 enum class InputActionType;
 enum class InputStateType;
@@ -31,7 +31,7 @@ struct InputActionMouseScrollDefinition
 };
 
 // Union of one or more keys (Ctrl, Ctrl + Alt, etc.). All must be pressed when matching key definitions.
-using KeyDefinitionKeymod = decltype(SDL_Keysym::mod);
+using KeyDefinitionKeymod = SDL_Keymod;
 
 struct InputActionKeyDefinition
 {

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SDL_pixels.h"
+#include <SDL3/SDL_pixels.h>
 
 #include "RenderTextureUtils.h"
 #include "../Assets/ArenaTypes.h"
@@ -26,7 +26,7 @@ namespace RendererUtils
 	static constexpr int DEFAULT_BPP = 32;
 
 	// The default pixel format for all textures. Note that the 8888 types are physical byte order in memory.
-	static constexpr uint32_t DEFAULT_PIXELFORMAT = SDL_PIXELFORMAT_RGBA32;
+	static constexpr SDL_PixelFormat DEFAULT_PIXELFORMAT = SDL_PIXELFORMAT_RGBA32;
 
 	constexpr double NEAR_PLANE = 0.05;
 	constexpr double FAR_PLANE = 1000.0;

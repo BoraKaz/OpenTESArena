@@ -1,4 +1,4 @@
-#include "SDL_events.h"
+#include <SDL3/SDL_events.h>
 
 #include "TextEntry.h"
 
@@ -17,7 +17,7 @@ bool TextEntry::updateText(std::string &text, const SDL_Event &e, bool backspace
 		}
 	}
 
-	const bool charReceived = e.type == SDL_TEXTINPUT;
+	const bool charReceived = e.type == SDL_EVENT_TEXT_INPUT;
 	const bool textIsShortEnough = text.size() < maxLength;
 
 	// Only process the input if a character was received and the string has

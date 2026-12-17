@@ -84,41 +84,41 @@ namespace
 			defs.emplace_back(makeKeyDef(
 				InputActionName::Automap,
 				InputStateType::BeginPerform,
-				SDLK_n));
+				SDLK_N));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::Camping))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::CampManualHours,
 				InputStateType::BeginPerform,
-				SDLK_c));
+				SDLK_C));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::CampUntilHealed,
 				InputStateType::BeginPerform,
-				SDLK_u));
+				SDLK_U));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::CharacterCreation))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::ChooseClassQuestionsA,
 				InputStateType::BeginPerform,
-				SDLK_a));
+				SDLK_A));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::ChooseClassQuestionsB,
 				InputStateType::BeginPerform,
-				SDLK_b));
+				SDLK_B));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::ChooseClassQuestionsC,
 				InputStateType::BeginPerform,
-				SDLK_c));
+				SDLK_C));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::SaveAttributes,
 				InputStateType::BeginPerform,
-				SDLK_s));
+				SDLK_S));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::RerollAttributes,
 				InputStateType::BeginPerform,
-				SDLK_r));
+				SDLK_R));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::CharacterEquipment))
 		{
@@ -139,34 +139,34 @@ namespace
 			defs.emplace_back(makeKeyDef(
 				InputActionName::EquipmentStoreBuy,
 				InputStateType::BeginPerform,
-				SDLK_b));
+				SDLK_B));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::EquipmentStoreSell,
 				InputStateType::BeginPerform,
-				SDLK_s));
+				SDLK_S));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::EquipmentStoreRepair,
 				InputStateType::BeginPerform,
-				SDLK_r));
+				SDLK_R));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::EquipmentStoreSteal,
 				InputStateType::BeginPerform,
-				SDLK_t));
+				SDLK_T));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::EquipmentStoreExit,
 				InputStateType::BeginPerform,
-				SDLK_e));
+				SDLK_E));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::EquipmentStoreBuy))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::EquipmentStoreBuyWeapon,
 				InputStateType::BeginPerform,
-				SDLK_w));
+				SDLK_W));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::EquipmentStoreBuyArmor,
 				InputStateType::BeginPerform,
-				SDLK_a));
+				SDLK_A));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::GameWorld))
 		{
@@ -174,29 +174,29 @@ namespace
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MoveForward,
 				InputStateType::Performing,
-				SDLK_w));
+				SDLK_W));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MoveBackward,
 				InputStateType::Performing,
-				SDLK_s));
+				SDLK_S));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TurnLeft,
 				InputStateType::Performing,
-				SDLK_a));
+				SDLK_A));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TurnRight,
 				InputStateType::Performing,
-				SDLK_d));
+				SDLK_D));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::StrafeLeft,
 				InputStateType::Performing,
-				SDLK_a,
-				SDL_Keymod::KMOD_LCTRL));
+				SDLK_A,
+				SDL_KMOD_LCTRL));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::StrafeRight,
 				InputStateType::Performing,
-				SDLK_d,
-				SDL_Keymod::KMOD_LCTRL));
+				SDLK_D,
+				SDL_KMOD_LCTRL));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::Jump,
 				InputStateType::Performing,
@@ -204,7 +204,7 @@ namespace
 			defs.emplace_back(makeKeyDef(
 				InputActionName::Activate,
 				InputStateType::BeginPerform,
-				SDLK_e));
+				SDLK_E));
 			defs.emplace_back(makeMouseButtonDef(
 				InputActionName::Inspect,
 				InputStateType::BeginPerform,
@@ -214,15 +214,15 @@ namespace
 			defs.emplace_back(makeKeyDef(
 				InputActionName::Automap,
 				InputStateType::BeginPerform,
-				SDLK_n));
+				SDLK_N));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::Camp,
 				InputStateType::BeginPerform,
-				SDLK_r));
+				SDLK_R));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::CastMagic,
 				InputStateType::BeginPerform,
-				SDLK_c));
+				SDLK_C));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::CharacterSheet,
 				InputStateType::BeginPerform,
@@ -230,7 +230,7 @@ namespace
 			defs.emplace_back(makeKeyDef(
 				InputActionName::Logbook,
 				InputStateType::BeginPerform,
-				SDLK_l));
+				SDLK_L));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::PauseMenu,
 				InputStateType::BeginPerform,
@@ -242,11 +242,11 @@ namespace
 			defs.emplace_back(makeKeyDef(
 				InputActionName::Status,
 				InputStateType::BeginPerform,
-				SDLK_v));
+				SDLK_V));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::Steal,
 				InputStateType::BeginPerform,
-				SDLK_p));
+				SDLK_P));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::ToggleCompass,
 				InputStateType::BeginPerform,
@@ -254,180 +254,180 @@ namespace
 			defs.emplace_back(makeKeyDef(
 				InputActionName::ToggleWeapon,
 				InputStateType::BeginPerform,
-				SDLK_f));
+				SDLK_F));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::UseItem,
 				InputStateType::BeginPerform,
-				SDLK_u));
+				SDLK_U));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::WorldMap,
 				InputStateType::BeginPerform,
-				SDLK_m));
+				SDLK_M));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::Logbook))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::Logbook,
 				InputStateType::BeginPerform,
-				SDLK_l));
+				SDLK_L));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::MagesGuild))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildBuy,
 				InputStateType::BeginPerform,
-				SDLK_b));
+				SDLK_B));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildDetectMagic,
 				InputStateType::BeginPerform,
-				SDLK_d));
+				SDLK_D));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildSpellmaker,
 				InputStateType::BeginPerform,
-				SDLK_s));
+				SDLK_S));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildSteal,
 				InputStateType::BeginPerform,
-				SDLK_t));
+				SDLK_T));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildExit,
 				InputStateType::BeginPerform,
-				SDLK_e));
+				SDLK_E));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::MagesGuildBuy))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildBuyPotions,
 				InputStateType::BeginPerform,
-				SDLK_p));
+				SDLK_P));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildBuyMagicItems,
 				InputStateType::BeginPerform,
-				SDLK_m));
+				SDLK_M));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildBuySpells,
 				InputStateType::BeginPerform,
-				SDLK_s));
+				SDLK_S));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::MagesGuildSteal))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildStealPotions,
 				InputStateType::BeginPerform,
-				SDLK_p));
+				SDLK_P));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::MagesGuildStealMagicItems,
 				InputStateType::BeginPerform,
-				SDLK_m));
+				SDLK_M));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::NpcGeneral))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::NpcWhoAreYou,
 				InputStateType::BeginPerform,
-				SDLK_w));
+				SDLK_W));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::NpcWhereIs,
 				InputStateType::BeginPerform,
-				SDLK_h));
+				SDLK_H));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::NpcRumors,
 				InputStateType::BeginPerform,
-				SDLK_r));
+				SDLK_R));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::NpcExit,
 				InputStateType::BeginPerform,
-				SDLK_e));
+				SDLK_E));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::NpcRumors))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::NpcRumorsGeneral,
 				InputStateType::BeginPerform,
-				SDLK_g));
+				SDLK_G));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::NpcRumorsWork,
 				InputStateType::BeginPerform,
-				SDLK_w));
+				SDLK_W));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::Tavern))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TavernBuyDrinks,
 				InputStateType::BeginPerform,
-				SDLK_b));
+				SDLK_B));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TavernGetRoom,
 				InputStateType::BeginPerform,
-				SDLK_g));
+				SDLK_G));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TavernSneakIntoRoom,
 				InputStateType::BeginPerform,
-				SDLK_s));
+				SDLK_S));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TavernRumors,
 				InputStateType::BeginPerform,
-				SDLK_r));
+				SDLK_R));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TavernExit,
 				InputStateType::BeginPerform,
-				SDLK_e));
+				SDLK_E));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::TavernRumors))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TavernRumorsGeneral,
 				InputStateType::BeginPerform,
-				SDLK_g));
+				SDLK_G));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TavernRumorsWork,
 				InputStateType::BeginPerform,
-				SDLK_w));
+				SDLK_W));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::Temple))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TempleBless,
 				InputStateType::BeginPerform,
-				SDLK_b));
+				SDLK_B));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TempleCure,
 				InputStateType::BeginPerform,
-				SDLK_c));
+				SDLK_C));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TempleHeal,
 				InputStateType::BeginPerform,
-				SDLK_h));
+				SDLK_H));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TempleExit,
 				InputStateType::BeginPerform,
-				SDLK_e));
+				SDLK_E));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::MainMenu))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::NewGame,
 				InputStateType::BeginPerform,
-				SDLK_s));
+				SDLK_S));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::LoadGame,
 				InputStateType::BeginPerform,
-				SDLK_l));
+				SDLK_L));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::ExitGame,
 				InputStateType::BeginPerform,
-				SDLK_e));
+				SDLK_E));
 			defs.emplace_back(makeKeyDef(
 				InputActionName::TestGame,
 				InputStateType::BeginPerform,
-				SDLK_f));
+				SDLK_F));
 		}
 		else if (StringView::equals(mapName, InputActionMapName::WorldMap))
 		{
 			defs.emplace_back(makeKeyDef(
 				InputActionName::WorldMap,
 				InputStateType::BeginPerform,
-				SDLK_m));
+				SDLK_M));
 		}
 		else
 		{

@@ -63,5 +63,5 @@ void InputActionDefinition::initKeyDef(const std::string &name, InputStateType s
 	SDL_Keycode keycode, const std::optional<KeyDefinitionKeymod> &keymod)
 {
 	this->init(name, InputActionType::Key, stateType);
-	this->keyDef.init(keycode, keymod.value_or(SDL_Keymod::KMOD_NONE));
+	this->keyDef.init(keycode, keymod.value_or(SDL_KMOD_NONE));
 }

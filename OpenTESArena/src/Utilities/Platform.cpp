@@ -10,7 +10,7 @@
 #include <pthread.h>
 #endif
 
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 #include "Platform.h"
 
@@ -184,17 +184,18 @@ std::string Platform::getPlatform()
 
 std::string Platform::getBasePath()
 {
-	// Allocate the base path from SDL.
-	char *basePathPtr = SDL_GetBasePath();
-
+	// SDL owns this string for the process lifetime. Do not free it.
+	const char *basePathPtr = SDL_GetBasePath();
+	std::string basePathString;
 	if (basePathPtr == nullptr)
 	{
 		DebugLogWarning("SDL_GetBasePath() not available on this platform.");
-		basePathPtr = SDL_strdup("./");
+		basePathString = "./";
 	}
-
-	const std::string basePathString(basePathPtr);
-	SDL_free(basePathPtr);
+	else
+	{
+		basePathString = basePathPtr;
+	}
 
 	// Convert Windows backslashes to forward slashes.
 	return String::replace(basePathString, '\\', '/');

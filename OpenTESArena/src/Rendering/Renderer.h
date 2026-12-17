@@ -7,7 +7,7 @@
 
 #include "Jolt/Jolt.h"
 #include "Jolt/Renderer/DebugRendererSimple.h"
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 #include "RenderMaterialUtils.h"
 #include "RenderMeshUtils.h"

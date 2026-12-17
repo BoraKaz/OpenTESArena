@@ -1,6 +1,6 @@
-#include "SDL.h"
-#include "SDL_render.h"
-#include "SDL_vulkan.h"
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_render.h>
+#include <SDL3/SDL_vulkan.h>
 
 #include "ArenaRenderUtils.h"
 #include "Window.h"
@@ -14,32 +14,14 @@
 
 namespace
 {
-	int GetSdlWindowPosition(RenderWindowMode windowMode)
+	uint64_t GetSdlWindowFlags(RenderWindowMode windowMode, uint64_t additionalFlags)
 	{
-		switch (windowMode)
-		{
-		case RenderWindowMode::Window:
-			return SDL_WINDOWPOS_CENTERED;
-		case RenderWindowMode::BorderlessFullscreen:
-		case RenderWindowMode::ExclusiveFullscreen:
-			return SDL_WINDOWPOS_UNDEFINED;
-		default:
-			DebugUnhandledReturnMsg(int, std::to_string(static_cast<int>(windowMode)));
-		}
-	}
-
-	uint32_t GetSdlWindowFlags(RenderWindowMode windowMode, uint32_t additionalFlags)
-	{
-		uint32_t flags = SDL_WINDOW_ALLOW_HIGHDPI;
+		uint64_t flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
 		if (windowMode == RenderWindowMode::Window)
 		{
 			flags |= SDL_WINDOW_RESIZABLE;
 		}
-		else if (windowMode == RenderWindowMode::BorderlessFullscreen)
-		{
-			flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-		}
-		else if (windowMode == RenderWindowMode::ExclusiveFullscreen)
+		else if ((windowMode == RenderWindowMode::BorderlessFullscreen) || (windowMode == RenderWindowMode::ExclusiveFullscreen))
 		{
 			flags |= SDL_WINDOW_FULLSCREEN;
 		}
@@ -58,18 +40,17 @@ namespace
 	{
 		if (windowMode == RenderWindowMode::ExclusiveFullscreen)
 		{
-			// Use desktop resolution of the primary display device. In the future, the display index could be
+			// Use desktop resolution of the primary display device. In the future, the display device could be
 			// an option in the options menu.
-			constexpr int displayIndex = 0;
-			SDL_DisplayMode displayMode;
-			const int result = SDL_GetDesktopDisplayMode(displayIndex, &displayMode);
-			if (result == 0)
+			const SDL_DisplayID displayID = SDL_GetPrimaryDisplay();
+			const SDL_DisplayMode *displayMode = SDL_GetDesktopDisplayMode(displayID);
+			if (displayMode != nullptr)
 			{
-				return Int2(displayMode.w, displayMode.h);
+				return Int2(displayMode->w, displayMode->h);
 			}
 			else
 			{
-				DebugLogErrorFormat("Couldn't get desktop %d display mode, using given window dimensions \"%dx%d\" (%s).", displayIndex, fallbackWidth, fallbackHeight, SDL_GetError());
+				DebugLogErrorFormat("Couldn't get desktop display mode, using given window dimensions \"%dx%d\" (%s).", fallbackWidth, fallbackHeight, SDL_GetError());
 			}
 		}
 
@@ -91,14 +72,13 @@ Window::~Window()
 	SDL_Quit();
 }
 
-bool Window::init(int width, int height, RenderWindowMode windowMode, uint32_t additionalFlags, int letterboxMode, bool fullGameWindow)
+bool Window::init(int width, int height, RenderWindowMode windowMode, uint64_t additionalFlags, int letterboxMode, bool fullGameWindow)
 {
 	DebugLog("Initializing.");
 
-	const int result = SDL_Init(SDL_INIT_VIDEO); // Required for SDL_GetDesktopDisplayMode() to work for exclusive fullscreen.
-	if (result != 0)
+	if (!SDL_Init(SDL_INIT_VIDEO)) // Required for SDL_GetDesktopDisplayMode() to work for exclusive fullscreen.
 	{
-		DebugLogErrorFormat("Couldn't init SDL video subsystem (result: %d, %s).", result, SDL_GetError());
+		DebugLogErrorFormat("Couldn't init SDL video subsystem (%s).", SDL_GetError());
 		return false;
 	}
 
@@ -109,35 +89,50 @@ bool Window::init(int width, int height, RenderWindowMode windowMode, uint32_t a
 	}
 
 	const char *windowTitle = GetSdlWindowTitle();
-	const int windowPosition = GetSdlWindowPosition(windowMode);
-	const uint32_t windowFlags = GetSdlWindowFlags(windowMode, additionalFlags);
+	const uint64_t windowFlags = GetSdlWindowFlags(windowMode, additionalFlags);
 	const Int2 windowDims = GetWindowDimsForMode(windowMode, width, height);
-	this->window = SDL_CreateWindow(windowTitle, windowPosition, windowPosition, windowDims.x, windowDims.y, windowFlags);
+	this->window = SDL_CreateWindow(windowTitle, windowDims.x, windowDims.y, windowFlags);
 	if (this->window == nullptr)
 	{
 		DebugLogErrorFormat("Couldn't create SDL_Window (dimensions: %dx%d, window mode: %d, %s).", width, height, windowMode, SDL_GetError());
 		return false;
 	}
 
+	if (windowMode == RenderWindowMode::Window)
+	{
+		SDL_SetWindowPosition(this->window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+	}
+	else if (windowMode == RenderWindowMode::ExclusiveFullscreen)
+	{
+		const SDL_DisplayMode *desktopMode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+		if (desktopMode != nullptr)
+		{
+			SDL_SetWindowFullscreenMode(this->window, desktopMode);
+		}
+	}
+
 	this->additionalFlags = additionalFlags;
 
 	// Initialize display modes list for the current window.
 	// @todo: these display modes will only work on the display device the window was initialized on
-	const int displayIndex = SDL_GetWindowDisplayIndex(this->window);
-	const int displayModeCount = SDL_GetNumDisplayModes(displayIndex);
-	for (int i = 0; i < displayModeCount; i++)
+	const SDL_DisplayID displayID = SDL_GetDisplayForWindow(this->window);
+	int displayModeCount = 0;
+	SDL_DisplayMode **displayModes = SDL_GetFullscreenDisplayModes(displayID, &displayModeCount);
+	if (displayModes != nullptr)
 	{
-		// Convert SDL display mode to our display mode.
-		SDL_DisplayMode mode;
-		if (SDL_GetDisplayMode(displayIndex, i, &mode) == 0)
+		for (int i = 0; i < displayModeCount; i++)
 		{
-			// Filter away non-24-bit displays. Perhaps this could be handled better, but I don't
-			// know how to do that for all possible displays out there.
-			if (mode.format == SDL_PIXELFORMAT_RGB888)
+			const SDL_DisplayMode *mode = displayModes[i];
+			const SDL_PixelFormatDetails *formatDetails = SDL_GetPixelFormatDetails(mode->format);
+			// Skip indexed and low-color modes. Desktop modes are commonly 32-bit packed 24-bit color.
+			if ((formatDetails != nullptr) && (formatDetails->bits_per_pixel >= 24))
 			{
-				this->displayModes.emplace_back(RenderDisplayMode(mode.w, mode.h, mode.refresh_rate));
+				const int refreshRate = static_cast<int>(mode->refresh_rate + 0.5f);
+				this->displayModes.emplace_back(RenderDisplayMode(mode->w, mode->h, refreshRate));
 			}
 		}
+
+		SDL_free(displayModes);
 	}
 
 	this->letterboxMode = letterboxMode;
@@ -155,25 +150,13 @@ Int2 Window::getLogicalDimensions() const
 
 Int2 Window::getPixelDimensions() const
 {
-	// @todo SDL_GetWindowSizeInPixels() in newer SDL versions replaces these two functions
 	int pixelWidth, pixelHeight;
-	
-	if ((this->additionalFlags & SDL_WINDOW_VULKAN) != 0)
+	if (!SDL_GetWindowSizeInPixels(this->window, &pixelWidth, &pixelHeight))
 	{
-		SDL_Vulkan_GetDrawableSize(this->window, &pixelWidth, &pixelHeight);
+		DebugLogErrorFormat("Couldn't get window pixel dimensions (%s).", SDL_GetError());
+		return Int2();
 	}
-	else
-	{
-		SDL_Renderer *renderer = SDL_GetRenderer(this->window);
-		if (renderer == nullptr)
-		{
-			DebugLogError("Couldn't get SDL_Renderer for window pixel dimensions.");
-			return Int2();
-		}
-		
-		SDL_GetRendererOutputSize(renderer, &pixelWidth, &pixelHeight);
-	}
-	
+
 	return Int2(pixelWidth, pixelHeight);
 }
 
@@ -341,30 +324,31 @@ bool Window::letterboxContains(Int2 nativePoint) const
 
 void Window::setMode(RenderWindowMode mode)
 {
-	int result = 0;
 	if (mode == RenderWindowMode::ExclusiveFullscreen)
 	{
-		SDL_DisplayMode displayMode;
-		result = SDL_GetDesktopDisplayMode(0, &displayMode);
-		if (result != 0)
+		const SDL_DisplayMode *displayMode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+		if (displayMode == nullptr)
 		{
 			DebugLogErrorFormat("Couldn't get desktop display mode for exclusive fullscreen (%s).", SDL_GetError());
 			return;
 		}
 
-		result = SDL_SetWindowDisplayMode(this->window, &displayMode);
-		if (result != 0)
+		if (!SDL_SetWindowFullscreenMode(this->window, displayMode))
 		{
-			DebugLogErrorFormat("Couldn't set window display mode to %dx%d %dHz for exclusive fullscreen (%s).", displayMode.w, displayMode.h, displayMode.refresh_rate, SDL_GetError());
+			DebugLogErrorFormat("Couldn't set window display mode to %dx%d %dHz for exclusive fullscreen (%s).", displayMode->w, displayMode->h, static_cast<int>(displayMode->refresh_rate + 0.5f), SDL_GetError());
 			return;
 		}
 	}
-
-	const uint32_t flags = GetSdlWindowFlags(mode, this->additionalFlags);
-	result = SDL_SetWindowFullscreen(this->window, flags);
-	if (result != 0)
+	else if (!SDL_SetWindowFullscreenMode(this->window, nullptr))
 	{
-		DebugLogErrorFormat("Couldn't set window fullscreen flags to 0x%X (%s).", flags, SDL_GetError());
+		DebugLogErrorFormat("Couldn't clear exclusive fullscreen mode (%s).", SDL_GetError());
+		return;
+	}
+
+	const bool fullscreen = mode != RenderWindowMode::Window;
+	if (!SDL_SetWindowFullscreen(this->window, fullscreen))
+	{
+		DebugLogErrorFormat("Couldn't set window fullscreen to %d (%s).", fullscreen ? 1 : 0, SDL_GetError());
 		return;
 	}
 }
@@ -381,5 +365,5 @@ void Window::setTitle(const char *title)
 
 void Window::warpMouse(int logicalX, int logicalY)
 {
-	SDL_WarpMouseInWindow(this->window, logicalX, logicalY);
+	SDL_WarpMouseInWindow(this->window, static_cast<float>(logicalX), static_cast<float>(logicalY));
 }

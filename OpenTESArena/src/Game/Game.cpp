@@ -11,7 +11,7 @@
 #include "Jolt/Core/JobSystemThreadPool.h"
 #include "Jolt/Core/TempAllocator.h"
 #include "Jolt/Physics/PhysicsSystem.h"
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 #include "Game.h"
 #include "Options.h"
@@ -269,7 +269,7 @@ bool Game::init()
 		this->options.getAudio_Is3DAudio(), midiFilePath, audioDataPath);
 
 	const RenderBackendType renderBackendType = static_cast<RenderBackendType>(this->options.getGraphics_GraphicsAPI());
-	const uint32_t windowAdditionalFlags = (renderBackendType == RenderBackendType::Vulkan) ? SDL_WINDOW_VULKAN : 0;
+	const uint64_t windowAdditionalFlags = (renderBackendType == RenderBackendType::Vulkan) ? SDL_WINDOW_VULKAN : 0;
 	if (!this->window.init(this->options.getGraphics_ScreenWidth(), this->options.getGraphics_ScreenHeight(),
 		static_cast<RenderWindowMode>(this->options.getGraphics_WindowMode()), windowAdditionalFlags, this->options.getGraphics_LetterboxMode(),
 		this->options.getGraphics_ModernInterface()))
@@ -293,7 +293,7 @@ bool Game::init()
 	}
 
 	const double logicalToPixelScale = this->window.getLogicalToPixelScale();
-	this->inputManager.init(logicalToPixelScale);
+	this->inputManager.init(this->window.window, logicalToPixelScale);
 
 	// Load various asset libraries.
 	if (!FontLibrary::getInstance().init())
@@ -470,7 +470,7 @@ bool Game::init()
 	}
 
 	const uint32_t windowIconColorKey = windowIconSurface.mapRGBA(0, 0, 0, 255);
-	SDL_SetColorKey(windowIconSurface.get(), SDL_TRUE, windowIconColorKey);
+	SDL_SetSurfaceColorKey(windowIconSurface.get(), true, windowIconColorKey);
 	this->window.setIcon(windowIconSurface);
 
 	// Random seed.
@@ -504,7 +504,7 @@ bool Game::init()
 	this->debugQuadtreeState = GameWorldUiView::allocDebugVoxelVisibilityQuadtreeState(this->renderer);
 
 	// Use an in-game texture as the cursor instead of system cursor.
-	SDL_ShowCursor(SDL_FALSE);
+	SDL_HideCursor();
 
 	DebugAssert(this->nextContextName.empty());
 	DebugAssert(this->charCreationState == nullptr);
@@ -675,8 +675,8 @@ void Game::saveScreenshot(const Surface &surface)
 	std::stringstream ss;
 	ss << std::setw(expectedNumberDigits) << std::setfill('0') << actualNumber;
 	const std::string screenshotPath = directoryName + prefix + ss.str() + suffix;
-	const int status = SDL_SaveBMP(surface.get(), screenshotPath.c_str());
-	if (status == 0)
+	const bool savedScreenshot = SDL_SaveBMP(surface.get(), screenshotPath.c_str());
+	if (savedScreenshot)
 	{
 		DebugLog("Screenshot saved to \"" + screenshotPath + "\".");
 	}

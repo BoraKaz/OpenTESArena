@@ -5,7 +5,7 @@
 #include <fstream>
 #include <iostream>
 
-#include "SDL_messagebox.h"
+#include <SDL3/SDL_messagebox.h>
 
 #include "Debug.h"
 #include "../utilities/Directory.h"

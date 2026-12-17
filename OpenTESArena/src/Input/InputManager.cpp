@@ -191,14 +191,17 @@ void TextInputListenerEntry::reset()
 InputManager::InputManager()
 	: mouseDelta(0, 0)
 {
+	this->window = nullptr;
 	this->nextListenerID = 0;
 	this->logicalToPixelScale = 0.0;
 	this->secondsSincePreviousCombatMousePosition = 0.0;
 }
 
-void InputManager::init(double logicalToPixelScale)
+void InputManager::init(SDL_Window *window, double logicalToPixelScale)
 {
 	DebugLog("Initializing.");
+
+	this->window = window;
 
 	// Add input action maps to be enabled/disabled as needed.
 	this->inputActionMaps = InputActionMap::loadDefaultMaps();
@@ -211,101 +214,101 @@ void InputManager::init(double logicalToPixelScale)
 
 bool InputManager::isKeyEvent(const SDL_Event &e) const
 {
-	return ((e.type == SDL_KEYDOWN) || (e.type == SDL_KEYUP)) && (e.key.repeat == 0);
+	return ((e.type == SDL_EVENT_KEY_DOWN) || (e.type == SDL_EVENT_KEY_UP)) && !e.key.repeat;
 }
 
 bool InputManager::keyPressed(const SDL_Event &e, SDL_Keycode keycode) const
 {
-	return (e.type == SDL_KEYDOWN) && (e.key.keysym.sym == keycode) && (e.key.repeat == 0);
+	return (e.type == SDL_EVENT_KEY_DOWN) && (e.key.key == keycode) && !e.key.repeat;
 }
 
 bool InputManager::keyReleased(const SDL_Event &e, SDL_Keycode keycode) const
 {
-	return (e.type == SDL_KEYUP) && (e.key.keysym.sym == keycode);
+	return (e.type == SDL_EVENT_KEY_UP) && (e.key.key == keycode);
 }
 
 bool InputManager::keyIsDown(SDL_Scancode scancode) const
 {
-	const uint8_t *keys = SDL_GetKeyboardState(nullptr);
-	return keys[scancode] != 0;
+	const bool *keys = SDL_GetKeyboardState(nullptr);
+	return keys[scancode];
 }
 
 bool InputManager::keyIsUp(SDL_Scancode scancode) const
 {
-	const uint8_t *keys = SDL_GetKeyboardState(nullptr);
-	return keys[scancode] == 0;
+	const bool *keys = SDL_GetKeyboardState(nullptr);
+	return !keys[scancode];
 }
 
 bool InputManager::isMouseButtonEvent(const SDL_Event &e) const
 {
-	return (e.type == SDL_MOUSEBUTTONDOWN) || (e.type == SDL_MOUSEBUTTONUP);
+	return (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) || (e.type == SDL_EVENT_MOUSE_BUTTON_UP);
 }
 
 bool InputManager::isMouseWheelEvent(const SDL_Event &e) const
 {
-	return e.type == SDL_MOUSEWHEEL;
+	return e.type == SDL_EVENT_MOUSE_WHEEL;
 }
 
 bool InputManager::isMouseMotionEvent(const SDL_Event &e) const
 {
-	return e.type == SDL_MOUSEMOTION;
+	return e.type == SDL_EVENT_MOUSE_MOTION;
 }
 
 bool InputManager::mouseButtonPressed(const SDL_Event &e, uint8_t button) const
 {
-	return (e.type == SDL_MOUSEBUTTONDOWN) && (e.button.button == button);
+	return (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) && (e.button.button == button);
 }
 
 bool InputManager::mouseButtonReleased(const SDL_Event &e, uint8_t button) const
 {
-	return (e.type == SDL_MOUSEBUTTONUP) && (e.button.button == button);
+	return (e.type == SDL_EVENT_MOUSE_BUTTON_UP) && (e.button.button == button);
 }
 
 bool InputManager::mouseButtonIsDown(uint8_t button) const
 {
 	const uint32_t mouse = SDL_GetMouseState(nullptr, nullptr);
-	return (mouse & SDL_BUTTON(button)) != 0;
+	return (mouse & SDL_BUTTON_MASK(button)) != 0;
 }
 
 bool InputManager::mouseButtonIsUp(uint8_t button) const
 {
 	const uint32_t mouse = SDL_GetMouseState(nullptr, nullptr);
-	return (mouse & SDL_BUTTON(button)) == 0;
+	return (mouse & SDL_BUTTON_MASK(button)) == 0;
 }
 
 bool InputManager::mouseWheeledUp(const SDL_Event &e) const
 {
-	return (e.type == SDL_MOUSEWHEEL) && (e.wheel.y > 0);
+	return (e.type == SDL_EVENT_MOUSE_WHEEL) && (e.wheel.y > 0.0f);
 }
 
 bool InputManager::mouseWheeledDown(const SDL_Event &e) const
 {
-	return (e.type == SDL_MOUSEWHEEL) && (e.wheel.y < 0);
+	return (e.type == SDL_EVENT_MOUSE_WHEEL) && (e.wheel.y < 0.0f);
 }
 
 bool InputManager::applicationExit(const SDL_Event &e) const
 {
-	return e.type == SDL_QUIT;
+	return e.type == SDL_EVENT_QUIT;
 }
 
 bool InputManager::windowResized(const SDL_Event &e) const
 {
-	return (e.type == SDL_WINDOWEVENT) && ((e.window.event == SDL_WINDOWEVENT_RESIZED) || (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED));
+	return (e.type == SDL_EVENT_WINDOW_RESIZED) || (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED);
 }
 
 bool InputManager::renderTargetsReset(const SDL_Event &e) const
 {
-	return e.type == SDL_RENDER_TARGETS_RESET;
+	return e.type == SDL_EVENT_RENDER_TARGETS_RESET;
 }
 
 bool InputManager::renderDeviceReset(const SDL_Event &e) const
 {
-	return e.type == SDL_RENDER_DEVICE_RESET;
+	return e.type == SDL_EVENT_RENDER_DEVICE_RESET;
 }
 
 bool InputManager::isTextInput(const SDL_Event &e) const
 {
-	return e.type == SDL_TEXTINPUT;
+	return e.type == SDL_EVENT_TEXT_INPUT;
 }
 
 InputListenerID InputManager::getNextListenerID()
@@ -327,7 +330,7 @@ InputListenerID InputManager::getNextListenerID()
 
 Int2 InputManager::getMousePosition() const
 {
-	int logicalX, logicalY;
+	float logicalX, logicalY;
 	SDL_GetMouseState(&logicalX, &logicalY);
 
 	const int pixelX = static_cast<int>(static_cast<double>(logicalX) * this->logicalToPixelScale);
@@ -472,19 +475,18 @@ InputListenerID InputManager::addTextInputListener(const TextInputCallback &call
 
 bool InputManager::isInTextEntryMode() const
 {
-	const SDL_bool inTextEntryMode = SDL_IsTextInputActive();
-	return inTextEntryMode == SDL_TRUE;
+	return SDL_TextInputActive(this->window);
 }
 
 void InputManager::setTextInputMode(bool active)
 {
 	if (active)
 	{
-		SDL_StartTextInput();
+		SDL_StartTextInput(this->window);
 	}
 	else
 	{
-		SDL_StopTextInput();
+		SDL_StopTextInput(this->window);
 	}
 }
 
@@ -617,8 +619,7 @@ void InputManager::setListenerEnabled(InputListenerID id, bool enabled)
 
 void InputManager::setRelativeMouseMode(bool active)
 {
-	const SDL_bool enabled = active ? SDL_TRUE : SDL_FALSE;
-	SDL_SetRelativeMouseMode(enabled);
+	SDL_SetWindowRelativeMouseMode(this->window, active);
 }
 
 void InputManager::handleHeldInputs(Game &game, Span<const InputActionMap*> activeMaps,
@@ -629,7 +630,7 @@ void InputManager::handleHeldInputs(Game &game, Span<const InputActionMap*> acti
 	auto handleHeldMouseButton = [this, &game, enabledMouseButtonHeldListeners, mouseState, &mousePosition, dt](MouseButtonType buttonType)
 	{
 		const int sdlMouseButton = GetSdlMouseButton(buttonType);
-		const bool isButtonHeld = (mouseState & SDL_BUTTON(sdlMouseButton)) != 0;
+		const bool isButtonHeld = (mouseState & SDL_BUTTON_MASK(sdlMouseButton)) != 0;
 		if (isButtonHeld)
 		{
 			for (const MouseButtonHeldListenerEntry *entry : enabledMouseButtonHeldListeners)
@@ -644,7 +645,7 @@ void InputManager::handleHeldInputs(Game &game, Span<const InputActionMap*> acti
 		handleHeldMouseButton(buttonType);
 	}
 
-	const uint8_t *keyboardState = SDL_GetKeyboardState(nullptr);
+	const bool *keyboardState = SDL_GetKeyboardState(nullptr);
 	const SDL_Keymod keyboardMod = SDL_GetModState();
 
 	for (const InputActionMap *map : activeMaps)
@@ -663,7 +664,7 @@ void InputManager::handleHeldInputs(Game &game, Span<const InputActionMap*> acti
 					else if (def.type == InputActionType::Key)
 					{
 						const InputActionKeyDefinition &keyDef = def.keyDef;
-						const SDL_Scancode scancode = SDL_GetScancodeFromKey(keyDef.keycode);
+						const SDL_Scancode scancode = SDL_GetScancodeFromKey(keyDef.keycode, nullptr);
 						const bool isKeyHeld = (keyboardState[scancode] != 0) && (keyDef.keymod == keyboardMod);
 						if (isKeyHeld)
 						{
@@ -685,7 +686,7 @@ void InputManager::handleHeldInputs(Game &game, Span<const InputActionMap*> acti
 
 void InputManager::update(Game &game, double dt, UiManager &uiManager, const std::function<void()> &onFinishedProcessingEvent)
 {
-	int logicalMouseDeltaX, logicalMouseDeltaY;
+	float logicalMouseDeltaX, logicalMouseDeltaY;
 	SDL_GetRelativeMouseState(&logicalMouseDeltaX, &logicalMouseDeltaY);
 	this->mouseDelta.x = static_cast<int>(static_cast<double>(logicalMouseDeltaX) * this->logicalToPixelScale);
 	this->mouseDelta.y = static_cast<int>(static_cast<double>(logicalMouseDeltaY) * this->logicalToPixelScale);
@@ -798,16 +799,16 @@ void InputManager::update(Game &game, double dt, UiManager &uiManager, const std
 	// @todo: make sure to not fire duplicate callbacks for the same input action if it is registered to multiple
 	// keys/mouse buttons like Skip.
 	SDL_Event e;
-	while (SDL_PollEvent(&e) != 0)
+	while (SDL_PollEvent(&e))
 	{
 		if (this->isKeyEvent(e))
 		{
-			static_assert(std::is_same_v<KeyDefinitionKeymod, decltype(e.key.keysym.mod)>);
+			static_assert(std::is_same_v<KeyDefinitionKeymod, SDL_Keymod>);
 
-			const SDL_Keycode keycode = e.key.keysym.sym;
-			const KeyDefinitionKeymod keymod = GetFilteredSdlKeymod(e.key.keysym.mod);
-			const bool isKeyDown = e.type == SDL_KEYDOWN;
-			const bool isKeyUp = e.type == SDL_KEYUP;
+			const SDL_Keycode keycode = e.key.key;
+			const KeyDefinitionKeymod keymod = GetFilteredSdlKeymod(e.key.mod);
+			const bool isKeyDown = e.type == SDL_EVENT_KEY_DOWN;
+			const bool isKeyUp = e.type == SDL_EVENT_KEY_UP;
 
 			for (const InputActionMap *map : activeMaps)
 			{
@@ -846,8 +847,8 @@ void InputManager::update(Game &game, double dt, UiManager &uiManager, const std
 
 			if (buttonType.has_value())
 			{
-				const bool isButtonPress = e.type == SDL_MOUSEBUTTONDOWN;
-				const bool isButtonRelease = e.type == SDL_MOUSEBUTTONUP;
+				const bool isButtonPress = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+				const bool isButtonRelease = e.type == SDL_EVENT_MOUSE_BUTTON_UP;
 
 				if (isButtonPress)
 				{

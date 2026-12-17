@@ -29,10 +29,10 @@ public:
 	// Wrapper function for SDL_LoadBMP(). Also converts to the given pixel format. Returns null on failure.
 	static Surface loadBMP(const char *filename, uint32_t format);
 
-	// Wrapper function for SDL_CreateRGBSurfaceWithFormat() in SDL 2.0.5.
+	// Wrapper function for SDL_CreateSurface(). Depth is unused and kept so callers stay unchanged.
 	static Surface createWithFormat(int width, int height, int depth, uint32_t format);
 
-	// Wrapper function for SDL_CreateRGBSurfaceWithFormatFrom() in SDL 2.0.5.
+	// Wrapper function for SDL_CreateSurfaceFrom(). Depth is unused and kept so callers stay unchanged.
 	static Surface createWithFormatFrom(void *pixels, int width, int height, int depth, int pitch, uint32_t format);
 
 	int getWidth() const;

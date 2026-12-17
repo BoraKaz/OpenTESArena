@@ -216,7 +216,7 @@ A scripting engine is not planned until post-1.0.
 #### Install third-party tools and libraries
 - [Git](https://git-scm.com/downloads)
 - [CMake](https://cmake.org/download/)
-- [SDL 2.0.12](https://github.com/libsdl-org/SDL/releases)
+- [SDL 3.2](https://github.com/libsdl-org/SDL/releases) (CMake downloads release-3.2.30 when it is not already installed)
 - [OpenAL Soft 1.19.1](https://openal-soft.org/#download)
 - [Vulkan 1.3.280](https://vulkan.lunarg.com/)
 - [WildMIDI 0.5.0](https://github.com/Mindwerks/wildmidi/releases) (required for music)
@@ -225,7 +225,7 @@ A scripting engine is not planned until post-1.0.
 <summary>Linux (Debian-based)</summary>
 
 ```bash
-sudo apt-get install git g++ cmake libsdl2-dev libopenal-dev libvulkan-dev libwildmidi-dev
+sudo apt-get install git g++ cmake libopenal-dev libvulkan-dev libwildmidi-dev
 ```
 
 </details>
@@ -269,7 +269,7 @@ cd OpenTESArena
 - Navigate to the directory where the executable was built. When using an IDE like Visual Studio, this is a folder in your build directory named after your `CMAKE_BUILD_TYPE`
 - Make sure that `MidiConfig` and `ArenaPaths` in `options/options-default.txt` point to valid locations on your computer (i.e., `data/eawpats/timidity.cfg` and `data/ARENA` respectively)
 - Run the `otesa` binary
-  - On Windows you may need to copy the .dlls that came with SDL2, OpenAL Soft, and WildMIDI to this directory. OpenAL Soft's `soft_oal.dll` must be renamed to `OpenAL32.dll`. A post-build command will fix this eventually
+  - On Windows you may need to copy the .dlls that came with SDL3, OpenAL Soft, and WildMIDI to this directory. OpenAL Soft's `soft_oal.dll` must be renamed to `OpenAL32.dll`. A post-build command will fix this eventually
 
 Other options:
 - [Automated install & build using Visual Studio/CMake/Git/vcpkg (Windows)](windows/setup_OpenTESArena.bat)

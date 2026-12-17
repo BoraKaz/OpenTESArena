@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "SDL_events.h"
+#include <SDL3/SDL_events.h>
 
 #include "ApplicationEvents.h"
 #include "InputActionEvents.h"
@@ -169,6 +169,7 @@ private:
 	InputListenerID nextListenerID;
 	std::vector<InputListenerID> freedListenerIDs;
 
+	SDL_Window *window;
 	double logicalToPixelScale; // For correcting SDL_Window logical point to physical pixel.
 	Int2 mouseDelta;
 	
@@ -189,7 +190,7 @@ private:
 public:
 	InputManager();
 
-	void init(double logicalToPixelScale);
+	void init(SDL_Window *window, double logicalToPixelScale);
 
 	bool isKeyEvent(const SDL_Event &e) const;
 	bool keyPressed(const SDL_Event &e, SDL_Keycode keycode) const;

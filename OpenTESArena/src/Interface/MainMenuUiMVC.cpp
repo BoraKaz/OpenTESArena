@@ -1,7 +1,7 @@
 #include <numeric>
 #include <vector>
 
-#include "SDL_events.h"
+#include <SDL3/SDL_events.h>
 
 #include "ChooseClassCreationUiState.h"
 #include "CinematicUiState.h"
@@ -563,7 +563,7 @@ void MainMenuUiController::onNewGameButtonSelected(Game &game)
 void MainMenuUiController::onExitGameButtonSelected()
 {
 	SDL_Event e;
-	e.quit.type = SDL_QUIT;
+	e.quit.type = SDL_EVENT_QUIT;
 	e.quit.timestamp = 0;
 	SDL_PushEvent(&e);
 }

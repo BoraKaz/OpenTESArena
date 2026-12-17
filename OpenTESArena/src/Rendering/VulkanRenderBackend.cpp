@@ -6,8 +6,8 @@
 #include <string>
 #include <unordered_set>
 
-#include "SDL_surface.h"
-#include "SDL_vulkan.h"
+#include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_vulkan.h>
 
 #include "RenderBuffer.h"
 #include "RenderCamera.h"
@@ -275,21 +275,17 @@ namespace
 		return validationLayers;
 	}
 
-	bool TryCreateVulkanInstance(SDL_Window *window, bool enableValidationLayers, vk::Instance *outInstance)
+	bool TryCreateVulkanInstance(bool enableValidationLayers, vk::Instance *outInstance)
 	{
-		uint32_t instanceExtensionCount;
-		if (SDL_Vulkan_GetInstanceExtensions(window, &instanceExtensionCount, nullptr) != SDL_TRUE)
+		uint32_t instanceExtensionCount = 0;
+		const char *const *extensionNames = SDL_Vulkan_GetInstanceExtensions(&instanceExtensionCount);
+		if (extensionNames == nullptr)
 		{
-			DebugLogError("Couldn't get Vulkan instance extension count. Vulkan is not supported.");
+			DebugLogError("Couldn't get Vulkan instance extensions. Vulkan is not supported.");
 			return false;
 		}
 
-		std::vector<const char*> instanceExtensions(instanceExtensionCount);
-		if (SDL_Vulkan_GetInstanceExtensions(window, &instanceExtensionCount, instanceExtensions.data()) != SDL_TRUE)
-		{
-			DebugLogErrorFormat("Couldn't get Vulkan instance extensions (expected %d).", instanceExtensionCount);
-			return false;
-		}
+		std::vector<const char*> instanceExtensions(extensionNames, extensionNames + instanceExtensionCount);
 
 		if (IsPlatformPortabilityRequired())
 		{
@@ -1176,7 +1172,7 @@ namespace
 		if (extent.width == INVALID_UINT32)
 		{
 			int windowWidth, windowHeight;
-			SDL_Vulkan_GetDrawableSize(window, &windowWidth, &windowHeight);
+			SDL_GetWindowSizeInPixels(window, &windowWidth, &windowHeight);
 			extent.width = windowWidth;
 			extent.height = windowHeight;
 		}
@@ -2859,7 +2855,7 @@ void VulkanImageTransferCommand::init(vk::Buffer buffer, vk::Image image, int wi
 
 bool VulkanRenderBackend::initContext(const RenderContextSettings &contextSettings)
 {
-	if (!TryCreateVulkanInstance(contextSettings.window->window, contextSettings.enableValidationLayers, &this->instance))
+	if (!TryCreateVulkanInstance(contextSettings.enableValidationLayers, &this->instance))
 	{
 		DebugLogError("Couldn't create Vulkan instance.");
 		return false;
@@ -2876,7 +2872,7 @@ bool VulkanRenderBackend::initRendering(const RenderInitSettings &initSettings)
 	this->window = window;
 
 	VkSurfaceKHR vulkanSurface;
-	if (SDL_Vulkan_CreateSurface(window->window, this->instance, &vulkanSurface) != SDL_TRUE)
+	if (!SDL_Vulkan_CreateSurface(window->window, this->instance, nullptr, &vulkanSurface))
 	{
 		DebugLogErrorFormat("Couldn't create VkSurfaceKHR.");
 		return false;
@@ -4555,11 +4551,11 @@ Surface VulkanRenderBackend::getScreenshot() const
 	}
 
 	const uint32_t *srcPixels = reinterpret_cast<const uint32_t*>(hostMappedBytes.begin());
-	SDL_PixelFormat *srcFormat = SDL_AllocFormat(SDL_PIXELFORMAT_BGRA32);
+	const SDL_PixelFormatDetails *srcFormat = SDL_GetPixelFormatDetails(SDL_PIXELFORMAT_BGRA32);
 
 	Surface dstSurface = Surface::createWithFormat(screenshotBufferWidth, screenshotBufferHeight, RendererUtils::DEFAULT_BPP, RendererUtils::DEFAULT_PIXELFORMAT);
 	uint32_t *dstPixels = dstSurface.getPixels().begin();
-	const SDL_PixelFormat *dstFormat = dstSurface.get()->format;
+	const SDL_PixelFormatDetails *dstFormat = SDL_GetPixelFormatDetails(dstSurface.get()->format);
 
 	for (int i = 0; i < screenshotPixelCount; i++)
 	{
@@ -4577,7 +4573,6 @@ Surface VulkanRenderBackend::getScreenshot() const
 		dstPixel |= static_cast<uint32_t>(srcA << dstFormat->Ashift) & dstFormat->Amask;
 	}
 
-	SDL_FreeFormat(srcFormat);
 	this->device.unmapMemory(screenshotDeviceMemory);
 	this->device.freeMemory(screenshotDeviceMemory);
 	this->device.destroyBuffer(screenshotBuffer);

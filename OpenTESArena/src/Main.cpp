@@ -6,7 +6,8 @@
 #include "Jolt/Jolt.h"
 #include "Jolt/Core/Factory.h"
 #include "Jolt/RegisterTypes.h"
-#include "SDL.h"
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 
 #include "Game/Game.h"
 #include "Utilities/Platform.h"

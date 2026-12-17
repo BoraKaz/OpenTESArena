@@ -110,5 +110,22 @@ if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_
 	target_compile_options(Jolt PRIVATE -Wno-array-bounds)
 endif ()
 
+# SDL 3.2. Use a system SDL3 package when one is installed, otherwise build this release with the project.
+find_package(SDL3 QUIET CONFIG)
+if(NOT SDL3_FOUND)
+	set(SDL_SHARED ON CACHE BOOL "" FORCE)
+	set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+	set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+	set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+	set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+	set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+	FetchContent_Declare(
+		SDL3
+		GIT_REPOSITORY "https://github.com/libsdl-org/SDL.git"
+		GIT_TAG "release-3.2.30"
+		GIT_SHALLOW TRUE)
+	FetchContent_MakeAvailable(SDL3)
+endif()
+
 ADD_SUBDIRECTORY(components)
 ADD_SUBDIRECTORY(OpenTESArena)

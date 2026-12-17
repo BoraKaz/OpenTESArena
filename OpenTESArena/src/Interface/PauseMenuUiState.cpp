@@ -1,6 +1,6 @@
 #include <algorithm>
 
-#include "SDL_events.h"
+#include <SDL3/SDL_events.h>
 
 #include "GameWorldUiMVC.h"
 #include "GameWorldUiState.h"
@@ -188,7 +188,7 @@ void PauseMenuUI::onSaveGameButtonSelected(MouseButtonType mouseButtonType)
 void PauseMenuUI::onExitGameButtonSelected(MouseButtonType mouseButtonType)
 {
 	SDL_Event evt;
-	evt.quit.type = SDL_QUIT;
+	evt.quit.type = SDL_EVENT_QUIT;
 	evt.quit.timestamp = 0;
 	SDL_PushEvent(&evt);
 }

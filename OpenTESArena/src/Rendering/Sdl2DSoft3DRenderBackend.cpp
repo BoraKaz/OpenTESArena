@@ -1,5 +1,5 @@
-#include "SDL_hints.h"
-#include "SDL_render.h"
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_render.h>
 
 #include "RenderBuffer.h"
 #include "RenderCamera.h"
@@ -22,63 +22,63 @@ namespace
 {
 	RenderCamera g_physicsDebugCamera; // Cached every frame for Jolt Physics debug renderer.
 
-	constexpr const char RenderScaleQualityHint[] = "nearest";
+	void SetNearestTextureScale(SDL_Texture *texture)
+	{
+		if (!SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST))
+		{
+			DebugLogWarningFormat("Couldn't set SDL texture scale mode (%s).", SDL_GetError());
+		}
+	}
+
+	SDL_FRect MakeFRect(int x, int y, int w, int h)
+	{
+		SDL_FRect rect;
+		rect.x = static_cast<float>(x);
+		rect.y = static_cast<float>(y);
+		rect.w = static_cast<float>(w);
+		rect.h = static_cast<float>(h);
+		return rect;
+	}
+
+	bool HasValidRenderOutput(SDL_Renderer *renderer)
+	{
+		int pixelWidth = 0;
+		int pixelHeight = 0;
+		if (!SDL_GetRenderOutputSize(renderer, &pixelWidth, &pixelHeight))
+		{
+			return false;
+		}
+
+		return (pixelWidth > 0) && (pixelHeight > 0);
+	}
 
 	SDL_Renderer *CreateSdlRendererForWindow(SDL_Window *window)
 	{
-		// Automatically choose the best driver. Generally Direct3D on Windows, OpenGL on Linux, Metal on macOS.
-		constexpr int bestDriver = -1;
-
-		SDL_Renderer *renderer = SDL_CreateRenderer(window, bestDriver, SDL_RENDERER_ACCELERATED);
+		// nullptr selects the platform default (Direct3D, OpenGL, Metal, or Vulkan).
+		SDL_Renderer *renderer = SDL_CreateRenderer(window, nullptr);
 		if (renderer == nullptr)
 		{
 			DebugLogErrorFormat("Couldn't create SDL_Renderer with default driver (%s).", SDL_GetError());
 			return nullptr;
 		}
 
-		SDL_RendererInfo rendererInfo;
-		if (SDL_GetRendererInfo(renderer, &rendererInfo) < 0)
-		{
-			DebugLogErrorFormat("Couldn't get SDL_RendererInfo (%s).", SDL_GetError());
-			return nullptr;
-		}
+		const char *rendererName = SDL_GetRendererName(renderer);
+		DebugLogFormat("Created SDL_Renderer with \"%s\".", (rendererName != nullptr) ? rendererName : "unknown");
 
-		DebugLogFormat("Created SDL_Renderer with \"%s\" (flags: 0x%X).", rendererInfo.name, rendererInfo.flags);
-
-		const SDL_bool status = SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, RenderScaleQualityHint);
-		if (status != SDL_TRUE)
-		{
-			DebugLogWarningFormat("Couldn't set SDL rendering interpolation hint (%s).", SDL_GetError());
-		}
-		
-		// Get the DPI-correct dimensions. If we created an SDL_Window that's 720p, the presented window might physically
-		// cover 1440p of the display device on operating systems like macOS that provide a scaling factor. This is so the
-		// desktop resolution can behave like 1080p (to make UI larger) but the application has crisp rendering at the display
-		// device's native 2160p.
-		// @todo SDL_GetWindowSizeInPixels() in newer SDL2 versions replaces this
-		int pixelWidth, pixelHeight;
-		SDL_GetRendererOutputSize(renderer, &pixelWidth, &pixelHeight);
-		
-		auto isValidRenderDimensions = [](int width, int height)
-		{
-			return (width > 0) && (height > 0);
-		};
-
-		// If the output resolution is invalid, the OS might not support hardware accelerated renderers, so retry with software.
-		if (!isValidRenderDimensions(pixelWidth, pixelHeight))
+		// If the output resolution is invalid, the OS might not support a hardware renderer, so retry with software.
+		if (!HasValidRenderOutput(renderer))
 		{
 			DebugLogWarningFormat("Failed to init accelerated SDL_Renderer, trying software fallback (%s).", SDL_GetError());
 			SDL_DestroyRenderer(renderer);
 
-			renderer = SDL_CreateRenderer(window, bestDriver, SDL_RENDERER_SOFTWARE);
+			renderer = SDL_CreateRenderer(window, "software");
 			if (renderer == nullptr)
 			{
 				DebugLogErrorFormat("Couldn't create software fallback SDL_Renderer (%s).", SDL_GetError());
 				return nullptr;
 			}
-			
-			SDL_GetRendererOutputSize(renderer, &pixelWidth, &pixelHeight);
-			if (!isValidRenderDimensions(pixelWidth, pixelHeight))
+
+			if (!HasValidRenderOutput(renderer))
 			{
 				DebugLogErrorFormat("Couldn't get software fallback SDL_Window dimensions (%s).", SDL_GetError());
 				return nullptr;
@@ -131,11 +131,17 @@ bool Sdl2DSoft3DRenderBackend::initRendering(const RenderInitSettings &initSetti
 		return false;
 	}
 
+	SetNearestTextureScale(this->nativeTexture);
+
 	const Int2 internalDims = initSettings.internalDimsFunc(this->window);
 	this->gameWorldTexture = SDL_CreateTexture(this->renderer, RendererUtils::DEFAULT_PIXELFORMAT, SDL_TEXTUREACCESS_STREAMING, internalDims.x, internalDims.y);
 	if (this->gameWorldTexture == nullptr)
 	{
 		DebugLogErrorFormat("Couldn't create game world texture with dimensions %dx%d (%s).", internalDims.x, internalDims.y, SDL_GetError());
+	}
+	else
+	{
+		SetNearestTextureScale(this->gameWorldTexture);
 	}
 
 	this->renderer2D.init(this->window->window);
@@ -165,7 +171,7 @@ void Sdl2DSoft3DRenderBackend::shutdown()
 
 void Sdl2DSoft3DRenderBackend::resize(int windowWidth, int windowHeight)
 {
-	SDL_RenderSetLogicalSize(this->renderer, windowWidth, windowHeight);
+	SDL_SetRenderLogicalPresentation(this->renderer, windowWidth, windowHeight, SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
 	if (this->nativeTexture != nullptr)
 	{
@@ -176,6 +182,10 @@ void Sdl2DSoft3DRenderBackend::resize(int windowWidth, int windowHeight)
 	if (this->nativeTexture == nullptr)
 	{
 		DebugLogErrorFormat("Couldn't recreate native frame buffer for window resize to %dx%d (%s).", windowWidth, windowHeight, SDL_GetError());
+	}
+	else
+	{
+		SetNearestTextureScale(this->nativeTexture);
 	}
 
 	if (this->gameWorldTexture != nullptr)
@@ -188,6 +198,10 @@ void Sdl2DSoft3DRenderBackend::resize(int windowWidth, int windowHeight)
 	if (this->gameWorldTexture == nullptr)
 	{
 		DebugLogErrorFormat("Couldn't recreate game world texture for internal resize to %dx%d (%s).", internalDims.x, internalDims.y, SDL_GetError());
+	}
+	else
+	{
+		SetNearestTextureScale(this->gameWorldTexture);
 	}
 
 	this->renderer3D.resize(internalDims.x, internalDims.y);
@@ -211,6 +225,10 @@ void Sdl2DSoft3DRenderBackend::handleRenderTargetsReset(int windowWidth, int win
 	{
 		DebugLogErrorFormat("Couldn't recreate native frame buffer for render targets reset to %dx%d (%s).", windowWidth, windowHeight, SDL_GetError());
 	}
+	else
+	{
+		SetNearestTextureScale(this->nativeTexture);
+	}
 
 	if (this->gameWorldTexture != nullptr)
 	{
@@ -222,6 +240,10 @@ void Sdl2DSoft3DRenderBackend::handleRenderTargetsReset(int windowWidth, int win
 	if (this->gameWorldTexture == nullptr)
 	{
 		DebugLogErrorFormat("Couldn't recreate game world texture for render targets reset to %dx%d (%s).", internalDims.x, internalDims.y, SDL_GetError());
+	}
+	else
+	{
+		SetNearestTextureScale(this->gameWorldTexture);
 	}
 
 	this->renderer3D.resize(internalDims.x, internalDims.y);
@@ -239,16 +261,23 @@ RendererProfilerData3D Sdl2DSoft3DRenderBackend::getProfilerData3D() const
 
 Surface Sdl2DSoft3DRenderBackend::getScreenshot() const
 {
-	const Int2 windowDims = this->window->getPixelDimensions();
-	Surface screenshot = Surface::createWithFormat(windowDims.x, windowDims.y, RendererUtils::DEFAULT_BPP, RendererUtils::DEFAULT_PIXELFORMAT);
-	SDL_Surface *screenshotSurface = screenshot.get();
-
-	const int status = SDL_RenderReadPixels(this->renderer, nullptr, screenshotSurface->format->format, screenshotSurface->pixels, screenshotSurface->pitch);
-	if (status != 0)
+	SDL_Surface *readSurface = SDL_RenderReadPixels(this->renderer, nullptr);
+	if (readSurface == nullptr)
 	{
 		DebugLogErrorFormat("Couldn't apply SDL_RenderReadPixels() to screenshot (%s).", SDL_GetError());
+		return Surface();
 	}
 
+	SDL_Surface *convertedSurface = SDL_ConvertSurface(readSurface, RendererUtils::DEFAULT_PIXELFORMAT);
+	SDL_DestroySurface(readSurface);
+	if (convertedSurface == nullptr)
+	{
+		DebugLogErrorFormat("Couldn't convert screenshot surface (%s).", SDL_GetError());
+		return Surface();
+	}
+
+	Surface screenshot;
+	screenshot.init(convertedSurface);
 	return screenshot;
 }
 
@@ -443,8 +472,7 @@ void Sdl2DSoft3DRenderBackend::submitFrame(const RenderDrawCommandList &renderCo
 	{
 		uint32_t *outputBuffer;
 		int gameWorldPitch;
-		int status = SDL_LockTexture(this->gameWorldTexture, nullptr, reinterpret_cast<void**>(&outputBuffer), &gameWorldPitch);
-		if (status != 0)
+		if (!SDL_LockTexture(this->gameWorldTexture, nullptr, reinterpret_cast<void**>(&outputBuffer), &gameWorldPitch))
 		{
 			DebugLogErrorFormat("Couldn't lock game world texture for scene rendering (%s).", SDL_GetError());
 			return;
@@ -455,12 +483,8 @@ void Sdl2DSoft3DRenderBackend::submitFrame(const RenderDrawCommandList &renderCo
 
 		const Int2 viewDims = this->window->getSceneViewDimensions();
 
-		SDL_Rect gameWorldDrawRect;
-		gameWorldDrawRect.x = 0;
-		gameWorldDrawRect.y = 0;
-		gameWorldDrawRect.w = viewDims.x;
-		gameWorldDrawRect.h = viewDims.y;
-		SDL_RenderCopy(this->renderer, this->gameWorldTexture, nullptr, &gameWorldDrawRect);
+		const SDL_FRect gameWorldDrawRect = MakeFRect(0, 0, viewDims.x, viewDims.y);
+		SDL_RenderTexture(this->renderer, this->gameWorldTexture, nullptr, &gameWorldDrawRect);
 	}
 
 	for (int entryIndex = 0; entryIndex < uiCommandList.entryCount; entryIndex++)
@@ -470,6 +494,6 @@ void Sdl2DSoft3DRenderBackend::submitFrame(const RenderDrawCommandList &renderCo
 	}
 
 	SDL_SetRenderTarget(this->renderer, nullptr);
-	SDL_RenderCopy(this->renderer, this->nativeTexture, nullptr, nullptr);
+	SDL_RenderTexture(this->renderer, this->nativeTexture, nullptr, nullptr);
 	SDL_RenderPresent(this->renderer);
 }
