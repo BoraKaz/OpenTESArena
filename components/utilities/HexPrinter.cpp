@@ -5,6 +5,7 @@
 #include <string>
 
 #include "HexPrinter.h"
+#include "Path.h"
 #include "String.h"
 
 namespace
@@ -91,7 +92,7 @@ void HexPrinter::print(const uint8_t *data, int count, const char *filename)
 
 	if (filename != nullptr)
 	{
-		std::ofstream ofs(filename, std::ios::binary);
+		std::ofstream ofs(Path::fromUtf8(filename), std::ios::binary);
 
 		for (int i = 0; i < lineCount; i++)
 		{

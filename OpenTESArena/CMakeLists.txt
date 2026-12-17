@@ -733,10 +733,17 @@ TARGET_LINK_LIBRARIES(arena_save_decode_test components SDL3::SDL3)
 SET_TARGET_PROPERTIES(arena_save_decode_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${OpenTESArena_BINARY_DIR})
 ENABLE_TESTING()
 ADD_TEST(NAME arena_save_decode_test COMMAND arena_save_decode_test)
+
+ADD_EXECUTABLE(utf8_path_test
+    ${CMAKE_SOURCE_DIR}/components/utilities/Utf8PathTest.cpp)
+TARGET_INCLUDE_DIRECTORIES(utf8_path_test PRIVATE ${CMAKE_SOURCE_DIR})
+TARGET_LINK_LIBRARIES(utf8_path_test components SDL3::SDL3)
+SET_TARGET_PROPERTIES(utf8_path_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${OpenTESArena_BINARY_DIR})
+ADD_TEST(NAME utf8_path_test COMMAND utf8_path_test)
 SET_TARGET_PROPERTIES(otesa PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${OpenTESArena_BINARY_DIR})
 
 IF (WIN32)
-    # Needed for RegGetValueA() in Platform.cpp (Steam install detection). MSVC links this by
+    # Needed for RegGetValueW() in Platform.cpp (Steam install detection). MSVC links this by
     # default but MinGW/MSYS2 toolchains require it explicitly.
     TARGET_LINK_LIBRARIES(otesa advapi32)
 ENDIF()

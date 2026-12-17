@@ -5,6 +5,7 @@
 #include "ArenaSave.h"
 
 #include "components/debug/Debug.h"
+#include "components/utilities/Path.h"
 
 namespace ArenaSave
 {
@@ -45,7 +46,7 @@ namespace
 	template<typename T>
 	std::unique_ptr<T> loadBinary(const std::string &filename)
 	{
-		std::ifstream ifs(filename, std::ios::binary);
+		std::ifstream ifs(Path::fromUtf8(filename), std::ios::binary);
 
 		if (ifs.is_open())
 		{
@@ -87,7 +88,7 @@ std::unique_ptr<ArenaTypes::Log> ArenaSave::loadLOG(const std::string &savePath,
 {
 	const std::string filename = savePath +
 		ArenaSave::LOG_FILENAME + makeSaveExtension(index);
-	std::ifstream ifs(filename);
+	std::ifstream ifs(Path::fromUtf8(filename));
 
 	if (ifs.is_open())
 	{
@@ -137,7 +138,7 @@ std::unique_ptr<ArenaTypes::Spells> ArenaSave::loadSPELLS(const std::string &sav
 {
 	const std::string filename = savePath +
 		ArenaSave::SPELLS_FILENAME + makeSaveExtension(index);
-	std::ifstream ifs(filename, std::ios::binary);
+	std::ifstream ifs(Path::fromUtf8(filename), std::ios::binary);
 
 	if (ifs.is_open())
 	{
@@ -165,7 +166,7 @@ std::unique_ptr<ArenaTypes::Spellsg> ArenaSave::loadSPELLSG(const std::string &s
 {
 	const std::string filename = savePath +
 		ArenaSave::SPELLSG_FILENAME + makeSaveExtension(index);
-	std::ifstream ifs(filename, std::ios::binary);
+	std::ifstream ifs(Path::fromUtf8(filename), std::ios::binary);
 
 	if (ifs.is_open())
 	{

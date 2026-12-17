@@ -9,6 +9,7 @@
 #include "components/debug/Debug.h"
 #include "components/utilities/Directory.h"
 #include "components/utilities/KeyValueFile.h"
+#include "components/utilities/Path.h"
 #include "components/utilities/Span.h"
 #include "components/utilities/String.h"
 
@@ -549,7 +550,7 @@ void Options::saveChanges()
 	}
 
 	const std::string filePath = this->changesDirectory + Options::CHANGES_FILENAME;
-	std::ofstream ofs(filePath);
+	std::ofstream ofs(Path::fromUtf8(filePath));
 	if (!ofs.is_open())
 	{
 		DebugLogErrorFormat("Couldn't save to \"%s\".", filePath.c_str());

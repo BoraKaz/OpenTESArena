@@ -3,6 +3,7 @@
 
 #include "Buffer.h"
 #include "ObjFile.h"
+#include "Path.h"
 #include "Span.h"
 #include "String.h"
 
@@ -51,7 +52,7 @@ ObjVertex::ObjVertex()
 
 bool ObjFile::init(const char *filename)
 {
-	std::ifstream ifs(filename, std::ios::in | std::ios::binary);
+	std::ifstream ifs(Path::fromUtf8(filename), std::ios::in | std::ios::binary);
 	if (!ifs.is_open())
 	{
 		DebugLogErrorFormat("Couldn't open .OBJ file \"%s\".", filename);

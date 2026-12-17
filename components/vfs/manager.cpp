@@ -10,6 +10,7 @@
 #include "../archives/bsaarchive.hpp"
 #include "../debug/Debug.h"
 #include "../utilities/Directory.h"
+#include "../utilities/Path.h"
 #include "../utilities/Span.h"
 #include "../utilities/String.h"
 
@@ -54,14 +55,15 @@ VFS::IStreamPtr VFS::Manager::open(const char *name, bool *inGlobalBSA)
 	{
 		const std::string &rootPath = gRootPaths[i];
 		const std::string filePath = rootPath + name;
+		const std::filesystem::path fsFilePath = Path::fromUtf8(filePath);
 
 		std::error_code errorCode;
-		if (std::filesystem::is_regular_file(filePath, errorCode))
+		if (std::filesystem::is_regular_file(fsFilePath, errorCode))
 		{
 			*inGlobalBSA = false;
 
 			std::unique_ptr<std::ifstream> stream = std::make_unique<std::ifstream>();
-			stream->open(filePath, std::ios::binary);
+			stream->open(fsFilePath, std::ios::binary);
 			return VFS::IStreamPtr(std::move(stream));
 		}
 	}
@@ -172,9 +174,9 @@ bool VFS::Manager::exists(const char *name)
 	{
 		const std::string &rootPath = gRootPaths[i];
 		const std::string filePath = rootPath + name;
-		
+
 		std::error_code errorCode;
-		if (std::filesystem::exists(filePath, errorCode))
+		if (std::filesystem::exists(Path::fromUtf8(filePath), errorCode))
 		{
 			return true;
 		}
@@ -191,7 +193,7 @@ std::vector<std::string> VFS::Manager::getFilesWithExtensionRecursively(const st
 		return filenames;
 	}
 
-	const std::filesystem::path directoryFsPath(directoryPath);
+	const std::filesystem::path directoryFsPath = Path::fromUtf8(directoryPath);
 	for (const std::filesystem::directory_entry &dirEntry : std::filesystem::recursive_directory_iterator(directoryFsPath))
 	{
 		std::error_code errorCode;
@@ -201,14 +203,14 @@ std::vector<std::string> VFS::Manager::getFilesWithExtensionRecursively(const st
 		}
 
 		const std::filesystem::path filePath = dirEntry.path();
-		const std::string fileExtension = filePath.extension().string();
+		const std::string fileExtension = Path::toUtf8(filePath.extension());
 		if (!StringView::caseInsensitiveEquals(StringView::getExtension(fileExtension), extension))
 		{
 			continue;
 		}
 
 		const std::filesystem::path fileRelativePath = std::filesystem::relative(filePath, directoryFsPath);
-		filenames.emplace_back(fileRelativePath.generic_string());
+		filenames.emplace_back(Path::toUtf8Generic(fileRelativePath));
 	}
 
 	std::sort(filenames.begin(), filenames.end());

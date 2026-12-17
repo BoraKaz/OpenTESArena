@@ -9,6 +9,7 @@
 
 #include "Debug.h"
 #include "../utilities/Directory.h"
+#include "../utilities/Path.h"
 #include "../utilities/String.h"
 
 // Always show error dialog when crashing; this helps on Windows in exclusive fullscreen.
@@ -66,7 +67,7 @@ bool Debug::init(const char *logDirectory)
 	std::strftime(timeStrBuffer, std::size(timeStrBuffer), "%H`%M`%S %z %m-%d-%Y", &tm);
 	std::snprintf(Log::pathBuffer, std::size(Log::pathBuffer), "%slog %s.txt", logDirectory, timeStrBuffer);
 
-	Log::stream.open(Log::pathBuffer, std::ofstream::trunc);
+	Log::stream.open(Path::fromUtf8(Log::pathBuffer), std::ofstream::trunc);
 	if (!Log::stream.is_open())
 	{
 		std::cerr << "Couldn't open log file stream for path \"" + std::string(Log::pathBuffer) + "\".\n";

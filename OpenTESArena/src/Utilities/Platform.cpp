@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <filesystem>
+#include <string>
 #include <thread>
 
 #ifdef _WIN32
@@ -16,6 +17,7 @@
 
 #include "components/debug/Debug.h"
 #include "components/utilities/File.h"
+#include "components/utilities/Path.h"
 #include "components/utilities/String.h"
 
 namespace Platform
@@ -33,6 +35,72 @@ namespace Platform
 	// GOG's product ID for The Elder Scrolls: Arena, used to find its install path in the
 	// Windows registry.
 	const std::string GogArenaProductID = "1435828982";
+
+#ifdef _WIN32
+	std::wstring utf8ToWide(const char *utf8)
+	{
+		if ((utf8 == nullptr) || (utf8[0] == '\0'))
+		{
+			return std::wstring();
+		}
+
+		const int wideCount = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
+		if (wideCount <= 1)
+		{
+			return std::wstring();
+		}
+
+		std::wstring wide(static_cast<size_t>(wideCount - 1), L'\0');
+		MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide.data(), wideCount);
+		return wide;
+	}
+
+	std::string wideToUtf8(const wchar_t *wide)
+	{
+		if ((wide == nullptr) || (wide[0] == L'\0'))
+		{
+			return std::string();
+		}
+
+		const int byteCount = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+		if (byteCount <= 1)
+		{
+			return std::string();
+		}
+
+		std::string utf8(static_cast<size_t>(byteCount - 1), '\0');
+		WideCharToMultiByte(CP_UTF8, 0, wide, -1, utf8.data(), byteCount, nullptr, nullptr);
+		return utf8;
+	}
+
+	// Registry paths are stored as UTF-16. RegGetValueA would drop characters that are
+	// not in the active ANSI code page.
+	std::string readRegistryStringUtf8(HKEY key, const char *subKey, const char *valueName)
+	{
+		const std::wstring subKeyWide = Platform::utf8ToWide(subKey);
+		const std::wstring valueNameWide = Platform::utf8ToWide(valueName);
+		if (subKeyWide.empty() || valueNameWide.empty())
+		{
+			return std::string();
+		}
+
+		DWORD byteCount = 0;
+		const LSTATUS sizeStatus = RegGetValueW(key, subKeyWide.c_str(), valueNameWide.c_str(), RRF_RT_REG_SZ, nullptr, nullptr, &byteCount);
+		if ((sizeStatus != ERROR_SUCCESS) || (byteCount < sizeof(wchar_t)))
+		{
+			return std::string();
+		}
+
+		std::wstring buffer(byteCount / sizeof(wchar_t), L'\0');
+		const LSTATUS status = RegGetValueW(key, subKeyWide.c_str(), valueNameWide.c_str(), RRF_RT_REG_SZ, nullptr, buffer.data(), &byteCount);
+		if (status != ERROR_SUCCESS)
+		{
+			return std::string();
+		}
+
+		return Platform::wideToUtf8(buffer.c_str());
+	}
+#endif
 
 	// Gets the user's home environment variable ($HOME). Does not have a trailing slash.
 	std::string getHomeEnv()
@@ -97,13 +165,10 @@ namespace Platform
 		else if (platform == Platform::Windows)
 		{
 #ifdef _WIN32
-			char steamPathBuffer[MAX_PATH];
-			DWORD steamPathSize = sizeof(steamPathBuffer);
-			const LSTATUS status = RegGetValueA(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath",
-				RRF_RT_REG_SZ, nullptr, steamPathBuffer, &steamPathSize);
-			if (status == ERROR_SUCCESS)
+			const std::string steamPath = Platform::readRegistryStringUtf8(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath");
+			if (!steamPath.empty())
 			{
-				candidates.emplace_back(String::replace(std::string(steamPathBuffer), '\\', '/'));
+				candidates.emplace_back(String::replace(steamPath, '\\', '/'));
 			}
 #endif
 			candidates.emplace_back("C:/Program Files (x86)/Steam");
@@ -208,7 +273,7 @@ std::vector<std::string> Platform::getSteamArenaPaths()
 	for (const std::string &steamRoot : Platform::getSteamRootCandidates())
 	{
 		std::error_code dummy;
-		if (!std::filesystem::is_directory(steamRoot, dummy))
+		if (!std::filesystem::is_directory(Path::fromUtf8(steamRoot), dummy))
 		{
 			continue;
 		}
@@ -263,13 +328,10 @@ std::vector<std::string> Platform::getGogArenaPaths()
 
 	for (const std::string &subKey : candidateSubKeys)
 	{
-		char installPathBuffer[MAX_PATH];
-		DWORD installPathSize = sizeof(installPathBuffer);
-		const LSTATUS status = RegGetValueA(HKEY_LOCAL_MACHINE, subKey.c_str(), "path",
-			RRF_RT_REG_SZ, nullptr, installPathBuffer, &installPathSize);
-		if (status == ERROR_SUCCESS)
+		const std::string installPathRaw = Platform::readRegistryStringUtf8(HKEY_LOCAL_MACHINE, subKey.c_str(), "path");
+		if (!installPathRaw.empty())
 		{
-			const std::string installPath = String::replace(std::string(installPathBuffer), '\\', '/');
+			const std::string installPath = String::replace(installPathRaw, '\\', '/');
 
 			// Unlike the Steam release, the GOG release keeps Arena's data directly in the
 			// install root (no "ARENA" subfolder).

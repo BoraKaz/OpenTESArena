@@ -2,14 +2,16 @@
 #include <filesystem>
 
 #include "Directory.h"
+#include "Path.h"
 #include "String.h"
 
 #include "../debug/Debug.h"
 
 bool Directory::exists(const char *path)
 {
+	const std::filesystem::path fsPath = Path::fromUtf8(path);
 	std::error_code code;
-	bool success = std::filesystem::exists(path, code);
+	bool success = std::filesystem::exists(fsPath, code);
 	if (code)
 	{
 		DebugLogWarning("Couldn't determine if path \"" + std::string(path) + "\" exists: " + code.message());
@@ -22,7 +24,7 @@ bool Directory::exists(const char *path)
 		return false;
 	}
 
-	success = std::filesystem::is_directory(path, code);
+	success = std::filesystem::is_directory(fsPath, code);
 	if (code)
 	{
 		DebugLog("Error determining if path \"" + std::string(path) + "\" is a directory: " + code.message());
@@ -35,7 +37,7 @@ bool Directory::exists(const char *path)
 void Directory::createRecursively(const char *path)
 {
 	std::error_code code;
-	const bool success = std::filesystem::create_directories(path, code);
+	const bool success = std::filesystem::create_directories(Path::fromUtf8(path), code);
 	if (code)
 	{
 		DebugLog("Error creating directories for \"" + std::string(path) + "\": " + code.message());
@@ -53,7 +55,7 @@ int Directory::getFileCount(const char *path)
 		return 0;
 	}
 
-	const std::filesystem::directory_iterator dirIter(path);
+	const std::filesystem::directory_iterator dirIter(Path::fromUtf8(path));
 	const std::filesystem::directory_iterator dirIterEnd;
 	const size_t count = std::count_if(dirIter, dirIterEnd,
 		[](const std::filesystem::directory_entry &entry)
@@ -73,7 +75,7 @@ std::vector<std::string> Directory::getFilesWithExtension(const char *path, cons
 		return filenames;
 	}
 
-	const std::filesystem::path fsPath(path);
+	const std::filesystem::path fsPath = Path::fromUtf8(path);
 	for (const std::filesystem::directory_entry &dirEntry : std::filesystem::directory_iterator(fsPath))
 	{
 		std::error_code code;
@@ -83,13 +85,13 @@ std::vector<std::string> Directory::getFilesWithExtension(const char *path, cons
 		}
 
 		const std::filesystem::path dirEntryPath = dirEntry.path();
-		const std::string dirEntryExtension = dirEntryPath.extension().string();
+		const std::string dirEntryExtension = Path::toUtf8(dirEntryPath.extension());
 		if (!StringView::caseInsensitiveEquals(dirEntryExtension, extension))
 		{
 			continue;
 		}
 
-		filenames.emplace_back(dirEntryPath.generic_string());
+		filenames.emplace_back(Path::toUtf8Generic(dirEntryPath));
 	}
 
 	std::sort(filenames.begin(), filenames.end());
@@ -106,13 +108,13 @@ void Directory::deleteOldestFile(const char *path)
 	std::error_code code;
 	std::filesystem::file_time_type oldestTime = std::filesystem::file_time_type::max();
 	std::filesystem::path oldestFilePath;
-	for (const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(path))
+	for (const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(Path::fromUtf8(path)))
 	{
 		const std::filesystem::path &currentFilePath = entry.path();
 		const std::filesystem::file_time_type currentTime = entry.last_write_time(code);
 		if (code)
 		{
-			DebugLog("Error getting last write time of file \"" + currentFilePath.string() + "\": " + code.message());
+			DebugLog("Error getting last write time of file \"" + Path::toUtf8(currentFilePath) + "\": " + code.message());
 			continue;
 		}
 
@@ -128,7 +130,7 @@ void Directory::deleteOldestFile(const char *path)
 		std::filesystem::remove(oldestFilePath, code);
 		if (code)
 		{
-			DebugLog("Error deleting oldest file \"" + oldestFilePath.string() + "\": " + code.message());
+			DebugLog("Error deleting oldest file \"" + Path::toUtf8(oldestFilePath) + "\": " + code.message());
 		}
 	}
 }

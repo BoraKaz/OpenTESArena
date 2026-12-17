@@ -5,6 +5,7 @@
 #include "bsaarchive.hpp"
 #include "../debug/Debug.h"
 #include "../dos/DOSUtils.h"
+#include "../utilities/Path.h"
 
 namespace Archives
 {
@@ -67,7 +68,7 @@ void BsaArchive::load(const std::string &fname)
 {
     mFilename = fname;
 
-    std::ifstream stream(mFilename, std::ios::binary);
+    std::ifstream stream(Path::fromUtf8(mFilename), std::ios::binary);
     if (!stream.is_open())
     {
         DebugLogErrorFormat("Failed to open %s.", mFilename.c_str());
@@ -82,7 +83,7 @@ void BsaArchive::load(const std::string &fname)
 
 IStreamPtr BsaArchive::open(const Entry &entry)
 {
-    std::unique_ptr<std::istream> stream(new std::ifstream(mFilename, std::ios::binary));
+    std::unique_ptr<std::istream> stream(new std::ifstream(Path::fromUtf8(mFilename), std::ios::binary));
     if(!stream->seekg(entry.mStart))
         return IStreamPtr(nullptr);
     return IStreamPtr(new ConstrainedFileStream(std::move(stream), entry.mStart, entry.mEnd));

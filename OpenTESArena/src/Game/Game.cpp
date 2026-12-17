@@ -157,7 +157,7 @@ namespace
 		// user-specified install path in the options can override the default Steam install.
 		for (const std::string &path : validArenaPaths)
 		{
-			const std::filesystem::path fsPath(path);
+			const std::filesystem::path fsPath = Path::fromUtf8(path);
 			std::error_code dummy;
 			if (!std::filesystem::exists(fsPath, dummy) || !std::filesystem::is_directory(fsPath, dummy))
 			{
@@ -165,7 +165,7 @@ namespace
 			}
 
 			const std::string &cdExeName = ExeData::CD_VERSION_EXE_FILENAME;
-			const std::filesystem::path cdExePath = fsPath / cdExeName;
+			const std::filesystem::path cdExePath = fsPath / Path::fromUtf8(cdExeName);
 			if (std::filesystem::exists(cdExePath, dummy) && std::filesystem::is_regular_file(cdExePath, dummy))
 			{
 				DebugLogFormat("CD version assets found in \"%s\".", path.c_str());
@@ -175,7 +175,7 @@ namespace
 			}
 
 			const std::string &floppyDiskExeName = ExeData::FLOPPY_VERSION_EXE_FILENAME;
-			const std::filesystem::path floppyDiskExePath = fsPath / floppyDiskExeName;
+			const std::filesystem::path floppyDiskExePath = fsPath / Path::fromUtf8(floppyDiskExeName);
 			if (std::filesystem::exists(floppyDiskExePath, dummy) && std::filesystem::is_regular_file(floppyDiskExePath, dummy))
 			{
 				DebugLogFormat("Floppy disk version assets found in \"%s\".", path.c_str());
@@ -629,7 +629,7 @@ void Game::saveScreenshot(const Surface &surface)
 	}
 
 	std::error_code code;
-	const std::filesystem::directory_iterator dirIter(directoryName, code);
+	const std::filesystem::directory_iterator dirIter(Path::fromUtf8(directoryName), code);
 	if (code)
 	{
 		DebugLogWarning("Couldn't create directory iterator for \"" + std::string(directoryName) + "\": " + code.message());
@@ -648,7 +648,7 @@ void Game::saveScreenshot(const Surface &surface)
 			continue;
 		}
 
-		const std::string entryFilename = entry.path().filename().string();
+		const std::string entryFilename = Path::toUtf8(entry.path().filename());
 		const size_t prefixIndex = 0;
 		const size_t numberStartIndex = prefixIndex + prefix.size();
 		const size_t suffixIndex = entryFilename.find(suffix, numberStartIndex);

@@ -8,6 +8,7 @@
 namespace File
 {
 	std::string readAllText(const char *filename);
+	bool writeAllText(const char *filename, const char *text);
 	Buffer<std::byte> readAllBytes(const char *filename);
 
 	bool exists(const char *filename);

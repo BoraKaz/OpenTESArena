@@ -127,5 +127,7 @@ if(NOT SDL3_FOUND)
 	FetchContent_MakeAvailable(SDL3)
 endif()
 
+ENABLE_TESTING()
+
 ADD_SUBDIRECTORY(components)
 ADD_SUBDIRECTORY(OpenTESArena)
