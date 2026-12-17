@@ -6,6 +6,69 @@
 #include "components/debug/Debug.h"
 #include "components/utilities/Bytes.h"
 
+namespace
+{
+	// Walks a save record without copying a padded C++ struct.
+	class SaveCursor
+	{
+	private:
+		const uint8_t *ptr;
+	public:
+		SaveCursor(const uint8_t *ptr)
+		{
+			this->ptr = ptr;
+		}
+
+		const uint8_t *get() const
+		{
+			return this->ptr;
+		}
+
+		uint8_t readU8()
+		{
+			const uint8_t value = *this->ptr;
+			this->ptr++;
+			return value;
+		}
+
+		uint16_t readU16()
+		{
+			const uint16_t value = Bytes::getLE16(this->ptr);
+			this->ptr += sizeof(uint16_t);
+			return value;
+		}
+
+		uint32_t readU32()
+		{
+			const uint32_t value = Bytes::getLE32(this->ptr);
+			this->ptr += sizeof(uint32_t);
+			return value;
+		}
+
+		void readBytes(uint8_t *dst, size_t count)
+		{
+			std::copy(this->ptr, this->ptr + count, dst);
+			this->ptr += count;
+		}
+
+		void readChars(char *dst, size_t count)
+		{
+			std::copy(this->ptr, this->ptr + count, reinterpret_cast<uint8_t*>(dst));
+			this->ptr += count;
+		}
+
+		void skip(size_t count)
+		{
+			this->ptr += count;
+		}
+	};
+
+	void AssertConsumed(const uint8_t *start, const SaveCursor &cursor, size_t size)
+	{
+		DebugAssert(static_cast<size_t>(cursor.get() - start) == size);
+	}
+}
+
 void ArenaTypes::Rect16::init(Span<const std::byte> exeBytes, int exeAddress)
 {
 	DebugAssert(exeBytes.isValidRange(exeAddress, ArenaTypes::Rect16::SIZE));
@@ -87,7 +150,72 @@ void ArenaTypes::DynamicTrigger::init(const uint8_t *data)
 
 void ArenaTypes::GameState::init(const uint8_t *data)
 {
-	DebugNotImplemented();
+	const uint8_t *start = data;
+	SaveCursor cursor(data);
+
+	this->junk1 = cursor.readU8();
+	this->weatherFlags = cursor.readU8();
+	this->playerFloor = cursor.readU8();
+	this->oldFloor = cursor.readU8();
+	cursor.readBytes(this->junk2.data(), this->junk2.size());
+	this->lightsCount = cursor.readU16();
+
+	for (size_t i = 0; i < this->lights.size(); i++)
+	{
+		this->lights[i].init(cursor.get());
+		cursor.skip(Light::SIZE);
+	}
+
+	this->junk3 = cursor.readU32();
+	cursor.readChars(this->levelName.data(), this->levelName.size());
+	cursor.readChars(this->infName.data(), this->infName.size());
+	cursor.readBytes(this->junk4.data(), this->junk4.size());
+	this->levelHeader.init(cursor.get());
+	cursor.skip(MIFHeader::SIZE);
+	cursor.readChars(this->mifName.data(), this->mifName.size());
+	this->junk5 = cursor.readU32();
+	this->walkSpeed = cursor.readU16();
+	this->turnSpeed = cursor.readU16();
+	this->junk6 = cursor.readU32();
+	this->flags5 = cursor.readU16();
+	this->flags4 = cursor.readU16();
+	cursor.readBytes(this->junk7.data(), this->junk7.size());
+	this->levelEntryX = cursor.readU16();
+	this->levelEntryY = cursor.readU16();
+	this->playerX = cursor.readU16();
+	this->playerZ = cursor.readU16();
+	this->playerY = cursor.readU16();
+	this->unknown1 = cursor.readU32();
+	this->playerAngle = cursor.readU16();
+	cursor.readBytes(this->junk8.data(), this->junk8.size());
+	this->lightRadius = cursor.readU16();
+	cursor.readBytes(this->junk9.data(), this->junk9.size());
+
+	for (size_t i = 0; i < this->locks.size(); i++)
+	{
+		this->locks[i].init(cursor.get());
+		cursor.skip(MIFLock::SIZE);
+	}
+
+	this->lockCount = cursor.readU8();
+
+	for (size_t i = 0; i < this->targets.size(); i++)
+	{
+		this->targets[i].init(cursor.get());
+		cursor.skip(MIFTarget::SIZE);
+	}
+
+	this->targetCount = cursor.readU8();
+
+	for (size_t i = 0; i < this->triggers.size(); i++)
+	{
+		this->triggers[i].init(cursor.get());
+		cursor.skip(MIFTrigger::SIZE);
+	}
+
+	this->triggerCount = cursor.readU8();
+	cursor.readBytes(this->junk10.data(), this->junk10.size());
+	AssertConsumed(start, cursor, GameState::SIZE);
 }
 
 void ArenaTypes::SaveGame::init(const uint8_t *data)
@@ -147,7 +275,50 @@ void ArenaTypes::SaveEngine::LootItem::init(const uint8_t *data)
 
 void ArenaTypes::SaveEngine::NPCData::init(const uint8_t *data)
 {
-	DebugNotImplemented();
+	const uint8_t *start = data;
+	SaveCursor cursor(data);
+
+	this->randomSeed = cursor.readU32();
+	this->raceID = cursor.readU8();
+	this->classID = cursor.readU8();
+	this->level = cursor.readU8();
+	this->isFemale = cursor.readU8();
+	this->homeCityID = cursor.readU8();
+	cursor.readChars(this->name.data(), this->name.size());
+	cursor.readBytes(this->currentAttributes.data(), this->currentAttributes.size());
+	cursor.readBytes(this->baseAttributes.data(), this->baseAttributes.size());
+
+	for (size_t i = 0; i < this->actorValues.size(); i++)
+	{
+		this->actorValues[i] = cursor.readU16();
+	}
+
+	this->hp = cursor.readU16();
+	this->maxHP = cursor.readU16();
+	this->stamina = cursor.readU16();
+	cursor.readBytes(this->misc.data(), this->misc.size());
+	this->spellPoints = cursor.readU16();
+	this->maxSpellPoints = cursor.readU16();
+	this->misc2 = cursor.readU8();
+	this->face = cursor.readU8();
+	cursor.readBytes(this->misc3.data(), this->misc3.size());
+
+	for (size_t i = 0; i < this->inventory.size(); i++)
+	{
+		this->inventory[i].init(cursor.get());
+		cursor.skip(InventoryItem::SIZE);
+	}
+
+	this->knownSpellCount = cursor.readU8();
+	cursor.readBytes(this->knownSpellIDs.data(), this->knownSpellIDs.size());
+	this->gold = cursor.readU16();
+	this->experience = cursor.readU32();
+	this->statusFlags = cursor.readU16();
+	cursor.readBytes(this->statusCounters.data(), this->statusCounters.size());
+	this->encumbranceMod = cursor.readU8();
+	this->activeEffects = cursor.readU16();
+	this->shieldValue = cursor.readU16();
+	AssertConsumed(start, cursor, NPCData::SIZE);
 }
 
 void ArenaTypes::SaveEngine::CityGenData::init(const uint8_t *data)
@@ -188,7 +359,7 @@ void ArenaTypes::SaveEngine::NPCSprite::init(const uint8_t *data)
 	this->pDynamicLight = Bytes::getLE16(data + 6);
 	this->speed = Bytes::getLE16(data + 8);
 	this->angle = Bytes::getLE16(data + 10);
-	this->flags = *(data + 12);
+	this->flat = *(data + 12);
 	this->frame = *(data + 13);
 	this->param1 = *(data + 14);
 	this->flags = Bytes::getLE16(data + 15);
@@ -235,6 +406,7 @@ void ArenaTypes::SaveEngine::ExtQuest::init(const uint8_t *data)
 	this->monsterRace = *(data + 48);
 	this->locationName = *(data + 49);
 	this->locNameTemplate = *(data + 50);
+	this->padding = *(data + 51);
 }
 
 void ArenaTypes::SaveEngine::MainQuestData::init(const uint8_t *data)
@@ -268,7 +440,111 @@ void ArenaTypes::SaveEngine::ArtifactQuestData::init(const uint8_t *data)
 
 void ArenaTypes::SaveEngine::PlayerData::init(const uint8_t *data)
 {
-	DebugNotImplemented();
+	const uint8_t *start = data;
+	SaveCursor cursor(data);
+
+	this->gold = cursor.readU32();
+	this->blessing = cursor.readU16();
+	this->flags2 = cursor.readU16();
+	this->gameOptions = cursor.readU16();
+	this->gameTime = cursor.readU32();
+
+	for (size_t i = 0; i < this->dateTime.size(); i++)
+	{
+		this->dateTime[i] = cursor.readU16();
+	}
+
+	this->junk1 = cursor.readU32();
+	this->movementAngle = cursor.readU16();
+	this->flags6 = cursor.readU16();
+	this->junk2 = cursor.readU8();
+	this->jumpPhase = cursor.readU8();
+	this->flags7 = cursor.readU8();
+	cursor.readBytes(this->junk3.data(), this->junk3.size());
+	this->randomDungeonSeed = cursor.readU32();
+	this->wildX = cursor.readU16();
+	this->wildY = cursor.readU16();
+	cursor.readBytes(this->wildBlocks.data(), this->wildBlocks.size());
+	this->wildBlockX = cursor.readU16();
+	this->wildBlockY = cursor.readU16();
+
+	for (size_t i = 0; i < this->unknownCoord.size(); i++)
+	{
+		this->unknownCoord[i] = cursor.readU16();
+	}
+
+	this->angle = cursor.readU16();
+	this->wildSeed = cursor.readU32();
+	cursor.readBytes(this->junk4.data(), this->junk4.size());
+
+	for (size_t i = 0; i < this->dynamicTriggers.size(); i++)
+	{
+		this->dynamicTriggers[i].init(cursor.get());
+		cursor.skip(DynamicTrigger::SIZE);
+	}
+
+	cursor.readBytes(this->keyRing.data(), this->keyRing.size());
+
+	for (size_t i = 0; i < this->buffs.size(); i++)
+	{
+		this->buffs[i].init(cursor.get());
+		cursor.skip(this->buffs[i].unknown.size());
+	}
+
+	cursor.readBytes(this->junk5.data(), this->junk5.size());
+	this->currentCity.init(cursor.get());
+	cursor.skip(CityGenData::SIZE);
+	cursor.readBytes(this->weather.data(), this->weather.size());
+	cursor.readBytes(this->junk6.data(), this->junk6.size());
+
+	for (size_t i = 0; i < this->npcs.size(); i++)
+	{
+		this->npcs[i].init(cursor.get());
+		cursor.skip(NPCSprite::SIZE);
+	}
+
+	for (size_t i = 0; i < this->enemies.size(); i++)
+	{
+		this->enemies[i].init(cursor.get());
+		cursor.skip(NPCSprite::SIZE);
+	}
+
+	cursor.readBytes(this->junk7.data(), this->junk7.size());
+
+	for (size_t i = 0; i < this->cityQuests.size(); i++)
+	{
+		this->cityQuests[i].init(cursor.get());
+		cursor.skip(BaseQuest::SIZE);
+	}
+
+	for (size_t i = 0; i < this->palaceQuests.size(); i++)
+	{
+		this->palaceQuests[i].init(cursor.get());
+		cursor.skip(ExtQuest::SIZE);
+	}
+
+	this->rumorsBuffer.init(cursor.get());
+	cursor.skip(ExtQuest::SIZE);
+	this->unknown = cursor.readU32();
+	this->mainQuest.init(cursor.get());
+	cursor.skip(MainQuestData::SIZE);
+	cursor.readBytes(this->junk8.data(), this->junk8.size());
+
+	for (size_t i = 0; i < this->pickedLocks.size(); i++)
+	{
+		this->pickedLocks[i] = cursor.readU16();
+	}
+
+	cursor.readBytes(this->junk9.data(), this->junk9.size());
+	this->worldX = cursor.readU16();
+	this->worldY = cursor.readU16();
+	this->junk10 = cursor.readU16();
+	cursor.readBytes(this->portrait.data(), this->portrait.size());
+	this->artifactQuest.init(cursor.get());
+	cursor.skip(ArtifactQuestData::SIZE);
+	cursor.readBytes(this->junk11.data(), this->junk11.size());
+	this->lootRecordCount = cursor.readU8();
+	AssertConsumed(start, cursor, PlayerData::SIZE);
 }
 
 void ArenaTypes::SaveEngine::InternalState::init(const uint8_t *data)
@@ -278,34 +554,30 @@ void ArenaTypes::SaveEngine::InternalState::init(const uint8_t *data)
 
 void ArenaTypes::SaveEngine::init(const uint8_t *data)
 {
-	auto unscramble = [](uint8_t *data, size_t length)
+	auto unscramble = [](uint8_t *bytes, size_t length)
 	{
 		uint16_t buffer = static_cast<uint16_t>(length);
-		for (uint16_t i = 0; i < length; i++)
+		for (size_t i = 0; i < length; i++)
 		{
 			const uint8_t key = Bytes::ror(buffer, buffer & 0xF) & 0xFF;
-			data[i] ^= key;
+			bytes[i] ^= key;
 			buffer--;
 		}
 	};
 
-	// Unscramble the first two members (player and player data). Do unscrambling on the
-	// incoming bytes so the process is unaffected by struct padding.
-	std::array<uint8_t, NPCData::SIZE> playerBuffer;
-	const uint8_t *playerBufferStart = data;
-	const uint8_t *playerBufferEnd = playerBufferStart + playerBuffer.size();
-	std::copy(playerBufferStart, playerBufferEnd, playerBuffer.begin());
-	unscramble(playerBuffer.data(), playerBuffer.size());
-	this->player.init(playerBuffer.data());
+	// The player record and player data are scrambled together in one pass. Do that on a
+	// byte buffer so struct padding cannot change the key stream.
+	constexpr size_t scrambledSize = NPCData::SIZE + PlayerData::SIZE;
+	static_assert(scrambledSize <= 65535);
+	std::array<uint8_t, scrambledSize> scrambled;
+	const uint8_t *scrambledStart = data;
+	const uint8_t *scrambledEnd = scrambledStart + scrambled.size();
+	std::copy(scrambledStart, scrambledEnd, scrambled.begin());
+	unscramble(scrambled.data(), scrambled.size());
+	this->player.init(scrambled.data());
+	this->playerData.init(scrambled.data() + NPCData::SIZE);
 
-	std::array<uint8_t, PlayerData::SIZE> playerDataBuffer;
-	const uint8_t *playerDataBufferStart = playerBufferEnd;
-	const uint8_t *playerDataBufferEnd = playerDataBufferStart + playerDataBuffer.size();
-	std::copy(playerDataBufferStart, playerDataBufferEnd, playerDataBuffer.begin());
-	unscramble(playerDataBuffer.data(), playerDataBuffer.size());
-	this->playerData.init(playerDataBuffer.data());
-
-	const uint8_t *enemiesStart = playerDataBufferEnd;
+	const uint8_t *enemiesStart = scrambledEnd;
 	const uint8_t *enemiesEnd = enemiesStart + (NPCData::SIZE * this->enemies.size());
 	for (size_t i = 0; i < this->enemies.size(); i++)
 	{

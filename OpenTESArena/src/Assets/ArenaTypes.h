@@ -254,6 +254,10 @@ namespace ArenaTypes
 	{
 		static constexpr int START_POINT_COUNT = 4;
 
+		// Bytes consumed by init(). A .MIF file's header-size field is 61 because it also
+		// counts the 2-byte size word that is not stored in this struct.
+		static constexpr size_t SIZE = 59;
+
 		uint8_t unknown1, entryCount;
 		uint16_t startX[START_POINT_COUNT], startY[START_POINT_COUNT];
 		uint8_t startingLevelIndex, levelCount, unknown2;
@@ -363,6 +367,8 @@ namespace ArenaTypes
 
 	struct InventoryItem
 	{
+		static constexpr size_t SIZE = 19;
+
 		uint8_t slotID;
 		uint16_t weight;
 		uint8_t hands, param1, param2;
@@ -488,11 +494,14 @@ namespace ArenaTypes
 
 		struct ExtQuest
 		{
-			static constexpr size_t SIZE = 51;
+			// 51 bytes of fields plus one unused byte. Five records (four palace quests and
+			// the rumors buffer) are what makes PLAYERDATA 2609 bytes.
+			static constexpr size_t SIZE = 52;
 
 			BaseQuest baseQuest;
 			std::array<uint8_t, 5> unknown;
 			uint8_t faction, npcRace, monsterRace, locationName, locNameTemplate;
+			uint8_t padding;
 
 			void init(const uint8_t *data);
 		};
@@ -578,7 +587,7 @@ namespace ArenaTypes
 			void init(const uint8_t *data);
 		};
 
-		// First two members are scrambled.
+		// First two members are XOR-scrambled together in one pass.
 		NPCData player;
 		PlayerData playerData;
 		std::array<NPCData, 8> enemies;

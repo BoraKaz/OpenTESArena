@@ -261,6 +261,8 @@ SET(TES_INTERFACE
     "${SRC_ROOT}/Interface/LevelUpUiState.h"
     "${SRC_ROOT}/Interface/LoadSaveUiMVC.cpp"
     "${SRC_ROOT}/Interface/LoadSaveUiMVC.h"
+    "${SRC_ROOT}/Interface/ArenaSaveImport.cpp"
+    "${SRC_ROOT}/Interface/ArenaSaveImport.h"
     "${SRC_ROOT}/Interface/LoadSaveUiState.cpp"
     "${SRC_ROOT}/Interface/LoadSaveUiState.h"
     "${SRC_ROOT}/Interface/LogbookUiMVC.cpp"
@@ -720,6 +722,17 @@ ENDIF()
 
 TARGET_INCLUDE_DIRECTORIES(otesa PUBLIC "${JoltPhysics_SOURCE_DIR}/..")
 TARGET_LINK_LIBRARIES(otesa Jolt components SDL3::SDL3 ${EXTERNAL_LIBS})
+
+# Standalone decoder checks. The game has no other test target.
+ADD_EXECUTABLE(arena_save_decode_test
+    ${SRC_ROOT}/Assets/ArenaSaveDecodeTest.cpp
+    ${SRC_ROOT}/Assets/ArenaTypes.cpp
+    ${SRC_ROOT}/Assets/ArenaSave.cpp)
+TARGET_INCLUDE_DIRECTORIES(arena_save_decode_test PRIVATE ${CMAKE_SOURCE_DIR} ${SRC_ROOT}/Assets)
+TARGET_LINK_LIBRARIES(arena_save_decode_test components SDL3::SDL3)
+SET_TARGET_PROPERTIES(arena_save_decode_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${OpenTESArena_BINARY_DIR})
+ENABLE_TESTING()
+ADD_TEST(NAME arena_save_decode_test COMMAND arena_save_decode_test)
 SET_TARGET_PROPERTIES(otesa PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${OpenTESArena_BINARY_DIR})
 
 IF (WIN32)

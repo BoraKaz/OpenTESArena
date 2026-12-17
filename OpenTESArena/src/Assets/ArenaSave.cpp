@@ -52,6 +52,11 @@ namespace
 			// Using heap-allocated objects to avoid stack warnings.
 			std::vector<uint8_t> buffer(T::SIZE);
 			ifs.read(reinterpret_cast<char*>(buffer.data()), buffer.size());
+			if (ifs.gcount() != static_cast<std::streamsize>(buffer.size()))
+			{
+				DebugLogWarning("\"" + filename + "\" is shorter than " + std::to_string(buffer.size()) + " bytes.");
+				return nullptr;
+			}
 
 			auto obj = std::make_unique<T>();
 			obj->init(buffer.data());

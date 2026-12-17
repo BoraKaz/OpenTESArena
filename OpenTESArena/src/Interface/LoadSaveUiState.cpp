@@ -1,8 +1,13 @@
+#include <memory>
+#include <string>
+
+#include "ArenaSaveImport.h"
 #include "CommonUiMVC.h"
 #include "LoadSaveUiMVC.h"
 #include "LoadSaveUiState.h"
 #include "MainMenuUiState.h"
 #include "PauseMenuUiState.h"
+#include "../Assets/ArenaSave.h"
 #include "../Game/Game.h"
 #include "../Input/InputActionName.h"
 #include "../UI/UiPivotType.h"
@@ -136,8 +141,31 @@ void LoadSaveUI::onEntrySelected(int index)
 	popUpTextBoxElementInitInfo.pivotType = UiPivotType::Middle;
 	popUpTextBoxElementInitInfo.drawOrder = 1;
 
+	std::string popUpText = "Saving is not implemented\n(save slot " + std::to_string(index) + ")";
+	if (state.type == LoadSaveType::Load)
+	{
+		const std::string savesPath = LoadSaveUiModel::getSavesPath(game);
+		const std::unique_ptr<ArenaTypes::SaveEngine> saveEngine = ArenaSave::loadSAVEENGN(savesPath, index);
+		const std::unique_ptr<ArenaTypes::SaveGame> saveGame = ArenaSave::loadSAVEGAME(savesPath, index);
+		if ((saveEngine == nullptr) || (saveGame == nullptr))
+		{
+			popUpText = "Could not read SAVEENGN/SAVEGAME\n(save slot " + std::to_string(index) + ")";
+		}
+		else
+		{
+			const std::string error = ArenaSaveImport::tryEnterGame(game, *saveEngine, *saveGame);
+			if (error.empty())
+			{
+				uiManager.setContextEnabled(state.popUpContextInstID, false);
+				return;
+			}
+
+			popUpText = error;
+		}
+	}
+
 	UiTextBoxInitInfo popUpTextBoxInitInfo;
-	popUpTextBoxInitInfo.text = "Not implemented\n(save slot " + std::to_string(index) + ")";
+	popUpTextBoxInitInfo.text = popUpText;
 	popUpTextBoxInitInfo.fontName = ArenaFontName::Arena;
 	popUpTextBoxInitInfo.defaultColor = Color(150, 97, 0);
 	popUpTextBoxInitInfo.alignment = TextAlignment::MiddleCenter;
